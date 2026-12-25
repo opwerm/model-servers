@@ -11,13 +11,16 @@ model (large-v3-turbo, q5_0) and the voice detection model are in the image.
 
 ## Before you rely on it: start it on the Orin
 
-CI builds and checks the files of the image but **never starts the server**:
-nothing of NVIDIA's runs on a build machine. So before every new digest goes to
-work, start it once on the Orin:
+CI builds and checks the files of the image but **never starts the server in
+it**: nothing of NVIDIA's runs on a build machine. So before every new digest
+goes to work, start it once on the Orin:
 
 1. Install the chart with the new digest (one server at a time: there is no room
-   for two).
-2. The log must name the CUDA device, not only the CPU.
+   for two). Set the group of `/dev/nvmap`, see [Install](#install).
+2. The log must name the CUDA device. whisper.cpp here is **changed by one
+   patch** ([`require-gpu.patch`](require-gpu.patch)): without `--no-gpu`, a
+   server that finds no GPU, or cannot initialize it, does not start. It exits
+   with `no usable GPU` in the log instead of going on with the CPU.
 3. `curl localhost:8080/health` says `ok`, and
    `curl -F file=@voice.ogg localhost:8080/v1/audio/transcriptions` returns the
    right text (use `kubectl port-forward`).
@@ -31,13 +34,29 @@ build): `libcublasLt` alone is 607 MB, the speech model 574 MB.
 
 ```sh
 helm install whisper oci://ghcr.io/opwerm/charts/whisper-server \
-  --version 1.9.6-r1 -f my-values.yaml
+  --version 1.9.6-r2 -f my-values.yaml
 ```
 
-Always give `--version`: `1.9.6-r1` counts as a pre-release for Helm, so it is
+Always give `--version`: `1.9.6-r2` counts as a pre-release for Helm, so it is
 not picked without one. Start from
 [`chart/examples/jetson-orin.yaml`](chart/examples/jetson-orin.yaml). The node
 needs the NVIDIA container runtime.
+
+**The GPU's device group.** On JetPack `/dev/nvmap` belongs to `root:video` with
+mode 0440, and the server runs as 65532:65532, so the pod needs that group.
+Look the number up on the node, it can differ (26 on JetPack 7.2):
+
+```sh
+stat -c %g /dev/nvmap
+```
+
+```yaml
+podSecurityContext:
+  supplementalGroups: [26]
+```
+
+Changes in `1.9.6-r2`: the server does not start without a GPU unless `--no-gpu`
+is given, and the chart has `podSecurityContext.supplementalGroups`.
 
 ## Use
 
@@ -56,7 +75,14 @@ needs the NVIDIA container runtime.
 - A file that the decoder rejects gives HTTP 500 and stays in `/tmp`; limit the
   size of what clients send.
 - With `response_format=verbose_json` the text is cut at 60 characters: join
-  `segments[].text` with nothing between.
+  `segments[].text` with nothing between. The form field
+  `token_timestamps=false` avoids the cut; the words then have no times.
+- `verbose_json` has no language probabilities.
+  `no_language_probabilities=false` in a request adds them, at the cost of one
+  more run of the encoder.
+- The GPU is checked when the model is loaded. A `POST /load` that finds none
+  ends the server, and `/health` does not notice a GPU that fails later.
+- whisper.cpp is changed by one patch, [`require-gpu.patch`](require-gpu.patch).
 
 ## Build
 
@@ -64,7 +90,9 @@ needs the NVIDIA container runtime.
 NVIDIA's three files identical to their packages, nothing else of NVIDIA's) and
 tests without a GPU: user 65532, file modes, no setuid, model sums, the decoder
 on each format, and that every needed library is in the image except
-`libcuda.so.1`. It needs a native arm64 builder. The compile takes long and up to
+`libcuda.so.1`. It also builds the same patched sources without CUDA and checks
+that this server does not start unless `--no-gpu` is given
+(target `no-gpu-test`). It needs a native arm64 builder. The compile takes long and up to
 3.9 GB of memory with 4 jobs.
 
 The CUDA packages come from NVIDIA's apt repository for Debian 13 (sbsa), with
