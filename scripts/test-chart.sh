@@ -34,4 +34,15 @@ has orin "app: my-client"
 has orin "runtimeClassName: nvidia"
 has orin "kubernetes.io/hostname: my-orin"
 has digest 'image: "ghcr.io/opwerm/whisper-server:v1@sha256:0000'
+# Groups are added only when asked for; the user stays.
+hasnot default "supplementalGroups"
+has orin "supplementalGroups:"
+has orin "- 26"
+has orin "runAsUser: 65532"
+has orin "runAsNonRoot: true"
+helm template t "$chart" --set podSecurityContext.runAsUser=0 --set podSecurityContext.runAsNonRoot=false \
+	>"$out/override.yaml"
+has override "runAsUser: 65532"
+hasnot override "runAsUser: 0"
+hasnot override "runAsNonRoot: false"
 echo "test-chart: passed"

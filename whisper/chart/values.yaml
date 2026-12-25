@@ -18,6 +18,14 @@ affinity: {}
 # it to "all"; change it here if your node shares the GPU in another way.
 env: {}
 
+# The server runs as 65532:65532. These groups are added to it, and nothing
+# else of the pod's securityContext can be changed. On JetPack /dev/nvmap
+# belongs to root:video with mode 0440, so without that group there is no GPU
+# and the server does not start: set [<gid>], from `stat -c %g /dev/nvmap` on
+# the node (26 on JetPack 7.2; it can differ).
+podSecurityContext:
+  supplementalGroups: []
+
 # Empty: the measured settings in the image. Setting args replaces all of them.
 args: []
 
