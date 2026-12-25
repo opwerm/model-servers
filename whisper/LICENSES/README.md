@@ -5,7 +5,7 @@
 | the files of this repository (Dockerfile, chart, scripts, documents) | MIT | `model-servers-MIT.txt` in the image, [LICENSE](../../LICENSE) in the repository |
 | **NVIDIA's `libcudart`, `libcublas`, `libcublasLt`** | **NVIDIA CUDA Toolkit EULA, not open source** | [NVIDIA.md](NVIDIA.md); the EULA is `/licenses/NVIDIA-CUDA-EULA.txt` in the image, also on [NVIDIA's site](https://docs.nvidia.com/cuda/eula/index.html) |
 | `ffmpeg`, built from the unchanged FFmpeg release | LGPL 2.1 or later | [FFmpeg-LGPL-2.1.txt](FFmpeg-LGPL-2.1.txt), [FFmpeg-LICENSE.md](FFmpeg-LICENSE.md) |
-| whisper.cpp with ggml (`whisper-server`) | MIT | [whisper.cpp-MIT.txt](whisper.cpp-MIT.txt) |
+| whisper.cpp with ggml (`whisper-server`), **changed here** by one patch, [require-gpu.patch](../require-gpu.patch) | MIT | [whisper.cpp-MIT.txt](whisper.cpp-MIT.txt) |
 | code of others inside `whisper-server` (cpp-httplib, nlohmann/json, miniaudio, stb_vorbis) | MIT and others | [whisper-server-third-party.txt](whisper-server-third-party.txt) |
 | the speech model, Whisper large-v3-turbo (OpenAI), converted by ggml | MIT | [Whisper-model-OpenAI-MIT.txt](Whisper-model-OpenAI-MIT.txt) |
 | the voice activity model, Silero VAD | MIT | [Silero-VAD-MIT.txt](Silero-VAD-MIT.txt) |

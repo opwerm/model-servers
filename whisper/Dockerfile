@@ -6,6 +6,7 @@
 # Targets:
 #   image    the server with its model (the default, the last stage)
 #   smoke    the same plus the checks; the build fails if one fails
+#   no-gpu-test  require-gpu.patch on a build without CUDA; part of smoke
 #   source   the sources of the LGPL parts, for a release
 #
 # The image holds files of NVIDIA that are not open source: see
@@ -115,13 +116,18 @@ RUN tar -xJf ffmpeg.tar.xz --strip-components=1 \
  && make -j"${JOBS}" ffmpeg \
  && strip ffmpeg && ./ffmpeg -hide_banner -version
 
-FROM toolchain AS whisper
-ARG JOBS
+# whisper.cpp at the pinned commit, with our one patch.
+FROM fetch AS whisper-source
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 # The commit, not the tag, is what is checked out. Change both together; a
 # release tag must be whisper/v<WHISPER_VERSION>-r<n>.
 # renovate: datasource=github-tags depName=ggml-org/whisper.cpp extractVersion=^v(?<version>.+)$
 ARG WHISPER_VERSION=1.9.6
 ARG WHISPER_COMMIT=96ec4d9823e9d0211944172da35f9f29134af990
+RUN apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
+COPY whisper/require-gpu.patch /require-gpu.patch
 WORKDIR /src
 RUN git init -q . \
  && for try in 1 2 3 4 5 6; do \
@@ -130,6 +136,36 @@ RUN git init -q . \
     done \
  && git checkout -q FETCH_HEAD \
  && test "$(git rev-parse HEAD)" = "${WHISPER_COMMIT}"
+# git apply has no fuzz; a hunk that had to be moved fails the build too.
+RUN git apply --verbose /require-gpu.patch 2>&1 | tee /tmp/apply.log \
+ && ! grep -q "offset" /tmp/apply.log \
+ && git diff --stat
+
+# The patch, tried on the same sources built without CUDA, for the processor of
+# the build machine: there is no GPU, so the server must not start unless
+# --no-gpu is given. None of this is in the image; `smoke` needs it to pass.
+FROM fetch AS no-gpu-test
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ARG JOBS
+RUN apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends build-essential cmake ninja-build \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=whisper-source /src /src
+COPY whisper/no-gpu-test.sh /no-gpu-test.sh
+WORKDIR /src
+RUN cmake -S . -B build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_SHARED_LIBS=OFF \
+      -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+      -DWHISPER_BUILD_TESTS=OFF \
+ && cmake --build build --target whisper-server -j"${JOBS}"
+RUN --network=none bash /no-gpu-test.sh /src/build/bin/whisper-server /src/models/for-tests-ggml-tiny.bin \
+ && touch /passed
+
+FROM toolchain AS whisper
+ARG JOBS
+COPY --from=whisper-source /src /src
+WORKDIR /src
 # 87 is the Orin's compute capability (8.7). `-real` leaves the PTX out.
 # NATIVE is off, so the build does not depend on the machine that runs it.
 # The CUDA runtime is linked as the shared library, and the program is not
@@ -239,6 +275,7 @@ FROM final AS smoke
 ARG VAD_SHA256
 ARG MODEL_SHA256
 COPY --from=gate /passed /smoke/gate-passed
+COPY --from=no-gpu-test /passed /smoke/no-gpu-passed
 COPY --from=smoke-audio /audio/ /smoke/audio/
 COPY whisper/smoke.sh /smoke/smoke.sh
 # Runs as the image's user, which the script checks.

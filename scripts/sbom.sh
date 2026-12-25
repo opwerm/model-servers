@@ -22,7 +22,8 @@ part() { # part <name> <version> <licence> [sha256]
 }
 
 components=$(
-	part whisper.cpp "$(arg WHISPER_VERSION)+$(arg WHISPER_COMMIT)" MIT
+	part whisper.cpp "$(arg WHISPER_VERSION)+$(arg WHISPER_COMMIT)" MIT |
+		jq '. + {description: "changed by whisper/require-gpu.patch"}'
 	part FFmpeg "$(arg FFMPEG_VERSION)" LGPL-2.1-or-later "$(arg FFMPEG_SHA256)"
 	part whisper-large-v3-turbo-q5_0 "$(arg MODEL_REV)" MIT "$(arg MODEL_SHA256)"
 	part silero-vad "$(arg VAD_REV)" MIT "$(arg VAD_SHA256)"
