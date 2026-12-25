@@ -1,0 +1,35 @@
+# model-servers
+
+Small servers for models that run on your own hardware, each with its image and
+Helm chart.
+
+| server | what | image | chart |
+|---|---|---|---|
+| [`whisper/`](whisper/README.md) | speech to text (whisper.cpp) with CUDA, for a Jetson Orin | `ghcr.io/opwerm/whisper-server` | `oci://ghcr.io/opwerm/charts/whisper-server` |
+
+**Licences.** The files of this repository are MIT. The images are not: they hold
+programs and models under their own licences, and **the whisper-server image
+holds NVIDIA libraries that are not open source**
+([`whisper/LICENSES/NVIDIA.md`](whisper/LICENSES/NVIDIA.md)). This project is not
+affiliated with or endorsed by NVIDIA, OpenAI or the projects it builds.
+
+## Releases
+
+Each server is released on its own, by a tag on `master`:
+`git tag whisper/v1.9.6-r1 && git push origin whisper/v1.9.6-r1`. The release
+has the image, the chart, the SBOMs, the sources of the LGPL parts, the build
+recipe and `SHA256SUMS`. Image tags never change; a rebuild is `-r<n+1>`.
+
+Check what you downloaded:
+
+```sh
+gh attestation verify oci://ghcr.io/opwerm/whisper-server:v1.9.6-r1 --repo opwerm/model-servers
+gh attestation verify <file> --repo opwerm/model-servers
+sha256sum -c SHA256SUMS
+```
+
+## Working on it
+
+`just lint` (or `sh scripts/lint.sh`) runs every check that needs no build. The
+full image is built by CI on a pull request that changes a server, on a release
+tag and by hand. A new server: [`docs/adding-a-server.md`](docs/adding-a-server.md).

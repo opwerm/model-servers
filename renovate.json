@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests"],
+  "labels": ["dependencies"],
+  "customManagers": [
+    {
+      "description": "Versions in a server's Dockerfile. The commit and the checksum next to each one need a person.",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\nARG [A-Z0-9_]+=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "description": "Tool images of the lint script.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts/lint\\.sh$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n[a-z_]+=[^:\\s]+:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDepNames": ["ggml-org/whisper.cpp", "FFmpeg/FFmpeg"],
+      "prBodyNotes": [
+        "Update the commit (whisper.cpp) or the SHA-256 (FFmpeg, after checking its signature) too. Then update the licence texts and measure again."
+      ]
+    }
+  ]
+}

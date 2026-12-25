@@ -1,0 +1,44 @@
+image:
+  repository: ghcr.io/opwerm/whisper-server
+  # Empty: the chart's appVersion.
+  tag: ""
+  # sha256:...; the release fills it in.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The runtime class that gives a container the GPU, usually "nvidia". Empty:
+# the node's default runtime.
+runtimeClassName: ""
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Without NVIDIA_VISIBLE_DEVICES the nvidia runtime gives no GPU. The image sets
+# it to "all"; change it here if your node shares the GPU in another way.
+env: {}
+
+# Empty: the measured settings in the image. Setting args replaces all of them.
+args: []
+
+resources:
+  requests:
+    cpu: "1"
+    memory: 1536Mi
+  limits:
+    memory: 2560Mi
+
+# /tmp holds the uploads while they are transcribed, and is the only place the
+# server can write.
+tmpSizeLimit: 128Mi
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The server has no login, so the network policy is closed: with no peers here,
+# nothing can connect. Each entry is a NetworkPolicy peer, for example
+#   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}
+#     podSelector: {matchLabels: {app: my-client}}
+networkPolicy:
+  ingressFrom: []

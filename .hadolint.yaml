@@ -1,0 +1,5 @@
+# DL3008: apt versions are not pinned. These are build tools and test tools from
+# Debian, none of them is in the image, and Debian removes old versions. The
+# CUDA packages, which matter, are pinned by version and SHA-256.
+ignored:
+  - DL3008

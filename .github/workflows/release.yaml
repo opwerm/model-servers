@@ -1,0 +1,200 @@
+# A tag <server>/v<version>-r<n> releases one server; so far only whisper.
+# A published release is not touched, and a tag in the registry never gets
+# other content.
+name: release
+
+on:
+  push:
+    tags: ["whisper/v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/opwerm/whisper-server
+  CHARTS: ghcr.io/opwerm/charts
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.name.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag fits the Dockerfile and is on master
+        id: name
+        run: |
+          version=$(sed -n 's/^ARG WHISPER_VERSION=//p' whisper/Dockerfile)
+          release=${GITHUB_REF_NAME#whisper/}
+          if ! [[ $release =~ ^v${version//./\\.}-r[1-9][0-9]*$ ]]; then
+            echo "::error::tag $GITHUB_REF_NAME is not whisper/v$version-r<n>"
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD origin/master || {
+            echo "::error::the tagged commit is not on master"
+            exit 1
+          }
+          echo "release=$release" >>"$GITHUB_OUTPUT"
+
+  lint:
+    needs: tag
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yaml
+
+  # No right to write anything: this job runs the build of other people's code.
+  build:
+    needs: [tag, lint]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      RELEASE: ${{ needs.tag.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Release gate and tests without a GPU
+        run: |
+          docker buildx build --progress plain --build-arg JOBS=4 \
+            -f whisper/Dockerfile --target smoke --output type=cacheonly .
+      # From the cache of the step above.
+      - name: The image, with provenance and SBOM
+        run: |
+          mkdir -p dist
+          docker buildx build --progress plain --build-arg JOBS=4 \
+            --build-arg RELEASE="$RELEASE" --build-arg REVISION="$GITHUB_SHA" \
+            --attest type=provenance,mode=max \
+            --attest type=sbom,generator=docker/buildkit-syft-scanner:stable-1@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430 \
+            -f whisper/Dockerfile --target image \
+            --output type=oci,dest=dist/image.oci.tar .
+      - name: The sources and the other release files
+        run: |
+          docker buildx build -f whisper/Dockerfile --target source \
+            --output type=local,dest=source .
+          files=dist/files
+          mkdir -p "$files"
+          sh scripts/oci-sbom.sh dist/image.oci.tar "$files/whisper-server-$RELEASE.debian.spdx.json"
+          sh scripts/sbom.sh "$RELEASE" >"$files/whisper-server-$RELEASE.built.cdx.json"
+          cp source/ffmpeg/ffmpeg.tar.xz "$files/ffmpeg-$(sed -n 's/^ARG FFMPEG_VERSION=//p' whisper/Dockerfile).tar.xz"
+          tar -C source -czf "$files/glibc-debian-source.tar.gz" glibc
+          tar -C source -czf "$files/whisper-server-$RELEASE.recipe.tar.gz" recipe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: [tag, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: ${{ needs.tag.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Is this release published already?
+        id: state
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>err); then
+            :
+          elif grep -q "release not found" err; then
+            draft=none
+          else
+            cat err >&2
+            exit 1
+          fi
+          echo "draft=$draft" >>"$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.state.outputs.draft != 'false'
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.state.outputs.draft != 'false'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: The chart, with the image's digest, and the sums
+        id: files
+        if: steps.state.outputs.draft != 'false'
+        run: |
+          d="$RUNNER_TEMP/dist"
+          digest=$(tar -xOf "$d/image.oci.tar" index.json | jq -r '.manifests[0].digest')
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          sed -i "s|^  digest: \"\"$|  digest: \"$digest\"|" whisper/chart/values.yaml
+          grep -q "digest: \"$digest\"" whisper/chart/values.yaml
+          cp whisper/LICENSES/NVIDIA.md "$d/files/NVIDIA.md"
+          helm package whisper/chart --version "${RELEASE#v}" --app-version "$RELEASE" -d "$d/files"
+          echo "$IMAGE:$RELEASE@$digest" >"$d/files/image.txt"
+          (cd "$d/files" && sha256sum -- * >../SHA256SUMS && mv ../SHA256SUMS .)
+      - name: Draft release with all files
+        if: steps.state.outputs.draft != 'false'
+        env:
+          DRAFT: ${{ steps.state.outputs.draft }}
+        run: |
+          if [ "$DRAFT" = none ]; then
+            cat >notes.md <<EOF
+          whisper-server: whisper.cpp with CUDA for a Jetson Orin with JetPack 7.2 (arm64).
+
+          Image: \`$IMAGE:$RELEASE\`
+          Chart: \`oci://$CHARTS/whisper-server\`, \`--version ${RELEASE#v}\`
+
+          **The image holds NVIDIA files that are not open source** (libcudart,
+          libcublas, libcublasLt), under the NVIDIA CUDA Toolkit EULA: see NVIDIA.md.
+          Sources of the LGPL parts and the build recipe are attached.
+          EOF
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes-file notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP"/dist/files/* --clobber
+      # The sources are up first: the binaries are never public without them.
+      - name: Push the image
+        if: steps.state.outputs.draft != 'false'
+        env:
+          DIGEST: ${{ steps.files.outputs.digest }}
+        run: sh scripts/push.sh "oci-archive:$RUNNER_TEMP/dist/image.oci.tar" "$IMAGE" "$RELEASE" "$DIGEST"
+      - name: Attest the image
+        if: steps.state.outputs.draft != 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.files.outputs.digest }}
+          push-to-registry: true
+      - name: Attest the files
+        if: steps.state.outputs.draft != 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/dist/files/*
+      - name: Push the chart
+        if: steps.state.outputs.draft != 'false'
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if helm show chart "oci://$CHARTS/whisper-server" --version "${RELEASE#v}" >/dev/null 2>&1; then
+            echo "::warning::chart ${RELEASE#v} exists already; it is not changed"
+          else
+            helm push "$RUNNER_TEMP/dist/files/whisper-server-${RELEASE#v}.tgz" "oci://$CHARTS"
+          fi
+      - name: Publish the release
+        if: steps.state.outputs.draft != 'false'
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false

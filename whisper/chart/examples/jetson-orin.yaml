@@ -1,0 +1,13 @@
+# A Jetson Orin with JetPack 7.2, where the NVIDIA container runtime has the
+# runtime class "nvidia". Change the names to yours.
+runtimeClassName: nvidia
+nodeSelector:
+  kubernetes.io/hostname: my-orin
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: apps
+      podSelector:
+        matchLabels:
+          app: my-client

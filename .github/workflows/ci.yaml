@@ -1,0 +1,93 @@
+# The full build (the CUDA compile; long) runs on a pull request that changes a
+# file of the image, on a release tag (release.yaml) and by hand. Everywhere
+# else it is skipped, and `check` passes on the lint alone.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh scripts/lint.sh
+
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.diff.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # a pull request's merge commit and its base
+          persist-credentials: false
+      - name: Is the full build needed?
+        id: diff
+        run: |
+          build=false
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) build=true ;;
+            pull_request)
+              # The server's directory and what its build reads from the root.
+              files=$(git diff --no-renames --name-only HEAD^1 HEAD)
+              if grep -qE '^(whisper/|\.dockerignore$|LICENSE$|scripts/(check-libs|release-gate)\.sh$)' <<<"$files"; then
+                build=true
+              fi
+              ;;
+          esac
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build, release gate and tests without a GPU
+        run: |
+          docker buildx build --progress plain --build-arg JOBS=4 \
+            -f whisper/Dockerfile --target smoke --output type=cacheonly .
+
+  # The required status of the branch. The build may be skipped only when
+  # `changes` said that it is not needed.
+  check:
+    needs: [lint, changes, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All jobs succeeded
+        env:
+          LINT: ${{ needs.lint.result }}
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.build }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "lint=$LINT changes=$CHANGES needed=$NEEDED build=$BUILD"
+          [ "$LINT" = success ]
+          [ "$CHANGES" = success ]
+          case "$NEEDED" in
+            true) [ "$BUILD" = success ] ;;
+            false) [ "$BUILD" = skipped ] ;;
+            *) exit 1 ;;
+          esac

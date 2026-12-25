@@ -1,0 +1,10 @@
+apiVersion: v2
+name: whisper-server
+description: whisper.cpp speech-to-text server with CUDA for a Jetson Orin (the image holds NVIDIA files under NVIDIA's CUDA EULA)
+type: application
+# The release sets both from the git tag whisper/v<version>-r<n>.
+version: 0.0.0
+appVersion: dev
+home: https://github.com/opwerm/model-servers
+sources:
+  - https://github.com/opwerm/model-servers
