@@ -44,6 +44,10 @@ spec:
         runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+        {{- with .Values.podSecurityContext.supplementalGroups }}
+        supplementalGroups:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
       containers:
         - name: whisper-server
           image: {{ include "whisper-server.image" . | quote }}
