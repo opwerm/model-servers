@@ -1,7 +1,8 @@
 # Security
 
 - **A bug in a server or a library** (whisper.cpp, FFmpeg): report it to that
-  project. We build them unchanged, so it is fixed there.
+  project, so it is fixed there. We build FFmpeg unchanged and whisper.cpp with
+  one small patch (`whisper/require-gpu.patch`); a bug in the patch is ours.
 - **A problem in this repository** (recipe, image, chart, release): use "Report a
   vulnerability" under the Security tab. Please do not open a public issue for it.
 - **Use of NVIDIA's files against their terms** (see `whisper/LICENSES/NVIDIA.md`):

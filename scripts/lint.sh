@@ -19,7 +19,7 @@ run() { docker run --rm -v "$PWD:/src:ro" -w /src "$@"; }
 
 echo "== hadolint";   run "$hadolint" hadolint whisper/Dockerfile
 echo "== actionlint"; run "$actionlint" -color
-echo "== shellcheck"; run "$shellcheck" scripts/*.sh whisper/smoke.sh
+echo "== shellcheck"; run "$shellcheck" scripts/*.sh whisper/smoke.sh whisper/no-gpu-test.sh
 echo "== release gate"; bash scripts/test-release-gate.sh
 
 echo "== chart"

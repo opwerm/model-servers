@@ -1,0 +1,18 @@
+whisper.cpp is MIT; this is the one change that whisper-server here is built
+with. Without it, whisper.cpp goes on with the CPU when it finds no GPU or
+cannot initialize it, and /health says ok. With it, asking for a GPU (the
+default; --no-gpu does not ask) and not getting one fails the start, and a
+POST /load. Voice activity detection asks for the CPU itself: not affected.
+
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -1321,6 +1321,9 @@ static std::vector<ggml_backend_t> whisper_backend_init(const whisper_context_pa
+
+     if (backend_gpu) {
+         result.push_back(backend_gpu);
++    } else if (params.use_gpu) {
++        WHISPER_LOG_ERROR("%s: no usable GPU (none found, or it cannot be initialized): not falling back to the CPU; --no-gpu runs without one\n", __func__);
++        return result;
+     }
+
+     // ACCEL backends

@@ -163,6 +163,7 @@ jobs:
           **The image holds NVIDIA files that are not open source** (libcudart,
           libcublas, libcublasLt), under the NVIDIA CUDA Toolkit EULA: see NVIDIA.md.
           Sources of the LGPL parts and the build recipe are attached.
+          whisper.cpp is changed by one patch (whisper/require-gpu.patch, in the recipe).
           EOF
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
               --title "$GITHUB_REF_NAME" --notes-file notes.md
