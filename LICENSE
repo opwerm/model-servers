@@ -2,11 +2,6 @@ MIT License
 
 Copyright (c) 2026 opwerm
 
-This licence covers the files of this repository only: the build recipes, charts,
-scripts, tests and documents. It does not cover the programs, libraries and models
-they build or download, or the images made with them. The whisper-server image
-holds files of NVIDIA that are not open source. See <server>/LICENSES/.
-
 Permission is hereby granted, free of charge, to any person obtaining a copy of this
 software and associated documentation files (the "Software"), to deal in the Software
 without restriction, including without limitation the rights to use, copy, modify, merge,
