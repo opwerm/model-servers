@@ -14,9 +14,9 @@ The command in the image: `--language auto`, voice detection on
 ## Measurements
 
 On a Jetson Orin Nano 8 GB (JetPack 7.2, CUDA 13.2), **with an earlier build of
-the same whisper.cpp 1.9.6 on an Ubuntu base. This Debian image has not been
-measured yet.** A short clip took 1.8 to 1.9 s, 60 s of audio 4.2 to 5.1 s. Word
-error rate in %, on the FLEURS development set (CC BY 4.0):
+the same whisper.cpp 1.9.6 on an Ubuntu base. Word error rates of this Debian
+image have not been measured.** A short clip took 1.8 to 1.9 s, 60 s of audio
+4.2 to 5.1 s. Word error rate in %, on the FLEURS development set (CC BY 4.0):
 
 | language | short clips | 60 s | 300 s |
 |---|---|---|---|
@@ -25,3 +25,22 @@ error rate in %, on the FLEURS development set (CC BY 4.0):
 | nl | 7.9 | 9.8 | 8.8 |
 
 Two requests at once are served one after the other.
+
+## This image: speed and memory
+
+Chart 1.9.6-r2 on the same kind of board, 26 December 2026: 30 s of Dutch took
+2.2 s. Memory of the server, without the page cache:
+
+| recordings | memory |
+|---|---|
+| short | 1190 MiB |
+| one hour | 1400 MiB |
+| each further hour | about 220 MiB more |
+
+The chart's limit of 2560 MiB is enough for these. Count this in before you set
+a lower limit, or send recordings of several hours.
+
+**Raise `tmpSizeLimit` for recordings over an hour.** `--convert` writes a copy
+to `/tmp` as 16 kHz, 16 bit, mono: about 110 MiB for an hour, beside the upload
+itself. That is computed, not measured. Over the limit (128 MiB by default)
+Kubernetes evicts the pod.
