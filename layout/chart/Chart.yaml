@@ -1,0 +1,10 @@
+apiVersion: v2
+name: layout-server
+description: The blocks of a scanned page and their reading order (PP-DocLayoutV4, on the processor)
+type: application
+# The release sets both from the git tag layout/v<version>-r<n>.
+version: 0.0.0
+appVersion: dev
+home: https://github.com/opwerm/model-servers
+sources:
+  - https://github.com/opwerm/model-servers

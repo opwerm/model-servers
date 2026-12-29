@@ -1,6 +1,6 @@
-# The full build (the CUDA compile; long) runs on a pull request that changes a
-# file of the image, on a release tag (release.yaml) and by hand. Everywhere
-# else it is skipped, and `check` passes on the lint alone.
+# A server's full build (whisper's CUDA compile is long) runs on a pull request
+# that changes a file of its image, on a release tag (release.yaml) and by hand.
+# Everywhere else it is skipped, and `check` passes on the lint alone.
 name: ci
 
 on:
@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       build: ${{ steps.diff.outputs.build }}
+      layout: ${{ steps.diff.outputs.layout }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,17 +42,22 @@ jobs:
         id: diff
         run: |
           build=false
+          layout=false
           case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch) build=true ;;
+            workflow_dispatch) build=true layout=true ;;
             pull_request)
               # The server's directory and what its build reads from the root.
               files=$(git diff --no-renames --name-only HEAD^1 HEAD)
               if grep -qE '^(whisper/|\.dockerignore$|LICENSE$|scripts/(check-libs|release-gate)\.sh$)' <<<"$files"; then
                 build=true
               fi
+              if grep -qE '^(layout/|\.dockerignore$|LICENSE$)' <<<"$files"; then
+                layout=true
+              fi
               ;;
           esac
           echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+          echo "layout=$layout" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: changes
@@ -68,10 +74,28 @@ jobs:
           docker buildx build --progress plain --build-arg JOBS=4 \
             -f whisper/Dockerfile --target smoke --output type=cacheonly .
 
-  # The required status of the branch. The build may be skipped only when
+  layout:
+    needs: changes
+    if: needs.changes.outputs.layout == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build, tests and the server on a drawn page
+        run: |
+          docker buildx build --progress plain -f layout/Dockerfile --target smoke --output type=cacheonly .
+
+  # The required status of the branch. A build may be skipped only when
   # `changes` said that it is not needed.
   check:
-    needs: [lint, changes, build]
+    needs: [lint, changes, build, layout]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -82,12 +106,15 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           NEEDED: ${{ needs.changes.outputs.build }}
           BUILD: ${{ needs.build.result }}
+          LAYOUT_NEEDED: ${{ needs.changes.outputs.layout }}
+          LAYOUT: ${{ needs.layout.result }}
         run: |
-          echo "lint=$LINT changes=$CHANGES needed=$NEEDED build=$BUILD"
+          echo "lint=$LINT changes=$CHANGES needed=$NEEDED build=$BUILD layout-needed=$LAYOUT_NEEDED layout=$LAYOUT"
           [ "$LINT" = success ]
           [ "$CHANGES" = success ]
-          case "$NEEDED" in
-            true) [ "$BUILD" = success ] ;;
-            false) [ "$BUILD" = skipped ] ;;
-            *) exit 1 ;;
-          esac
+          for job in "$NEEDED:$BUILD" "$LAYOUT_NEEDED:$LAYOUT"; do
+            case "$job" in
+              true:success | false:skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
