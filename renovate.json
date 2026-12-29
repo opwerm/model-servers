@@ -22,6 +22,12 @@
   ],
   "packageRules": [
     {
+      "matchDepNames": ["onnxruntime"],
+      "prBodyNotes": [
+        "Check both sums in layout/requirements.txt, that the new wheel still obeys ORT_DISABLE_TELEMETRY, and the answers on real pages."
+      ]
+    },
+    {
       "matchDepNames": ["ggml-org/whisper.cpp", "FFmpeg/FFmpeg"],
       "prBodyNotes": [
         "Update the commit (whisper.cpp) or the SHA-256 (FFmpeg, after checking its signature) too. Then update the licence texts and measure again."

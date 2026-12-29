@@ -1,0 +1,39 @@
+image:
+  repository: ghcr.io/opwerm/layout-server
+  # Empty: the chart's appVersion.
+  tag: ""
+  # sha256:...; the release fills it in.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Each pod reads one page at a time; more pods read more pages.
+replicas: 1
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Empty: the image's own, ["--listen", "0.0.0.0:8080"]. Setting args replaces
+# all of them, so keep --listen.
+args: []
+
+# The server writes nothing, so it has no volume. The limit leaves room for the
+# largest picture it accepts.
+resources:
+  requests:
+    cpu: "1"
+    memory: 768Mi
+  limits:
+    memory: 2Gi
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The server has no login, so the network policy is closed: with no peers here,
+# nothing can connect. Each entry is a NetworkPolicy peer, for example
+#   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}
+#     podSelector: {matchLabels: {app: my-client}}
+networkPolicy:
+  ingressFrom: []

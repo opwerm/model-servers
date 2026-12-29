@@ -1,0 +1,5 @@
+# The one package that does not come from Debian. The wheels for amd64 and
+# arm64, Python 3.13 (Debian trixie). A new version: both sums too.
+onnxruntime==1.32.0 \
+    --hash=sha256:02ea12a28c069ea8510093d95a7f6ff8126bfd9fc5c0d3381c03b80fb2b424ba \
+    --hash=sha256:54d02baff2df38777b4c3cc7af326406fe8b8a48f54720f4c446d2d327920a79

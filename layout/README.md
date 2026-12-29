@@ -1,0 +1,78 @@
+# layout-server
+
+Finds the blocks of a scanned page and their reading order with
+[PP-DocLayoutV4](https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx), so
+that a small vision model can read a page block by block. It runs on the
+processor, on amd64 and arm64; no GPU. The model is in the image.
+
+It does what the PaddleOCR-VL 1.8 pipeline of PaddleX does before the reading,
+without Paddle, PaddleX or OpenCV.
+
+## Use
+
+`POST /v1/layout`, the body is the picture itself (`Content-Type: image/png` or
+`image/jpeg`):
+
+```sh
+curl --data-binary @page.png -H 'Content-Type: image/png' localhost:8080/v1/layout
+```
+
+```json
+{"build": "pp-doclayoutv4-0123456789ab", "width": 1654, "height": 2339,
+ "pieces": [{"label": "text", "boxes": [[120, 300, 800, 640]], "aligns": []}]}
+```
+
+- `width` and `height` are of the picture **after its EXIF orientation**. Boxes
+  are `[x0, y0, x1, y1]` in whole pixels of that picture, `x1` and `y1` not
+  included.
+- `pieces` are in reading order. A piece with several boxes is one picture made
+  of them, one under the other, as `merge_images` of PaddleX does it; `aligns`
+  (`left`, `right`, `center`) has one entry fewer than `boxes`.
+- All labels are in the answer, pictures too. The client decides what it does
+  not read.
+- `build` changes when an answer can change.
+
+| status | `{"error": ...}` | when |
+|---|---|---|
+| 400 | `picture`, `request` | not a PNG or JPEG, damaged, or no `Content-Length` |
+| 404 | `unknown` | another path |
+| 413 | `too_large` | over 32 MiB or 52,000,000 pixels |
+| 503 | `busy` | a page is at work; see `Retry-After` |
+| 500 | `failed` | anything else |
+
+`GET /health` answers 200 `{"build": ...}` once the model is loaded, 503 before.
+
+## Options
+
+`--listen host:port` or `--listen unix:/path` (in the image
+`0.0.0.0:8080`), `--threads 4`, `--places 1`, `--read-timeout 30`,
+`--model /models/inference.onnx`. Settings of the model and their sources:
+[`SETTINGS.md`](SETTINGS.md).
+
+## Install
+
+```sh
+helm install layout oci://ghcr.io/opwerm/charts/layout-server --version <version> -f my-values.yaml
+```
+
+Not released yet. Start from
+[`chart/examples/one-client.yaml`](chart/examples/one-client.yaml).
+
+## Privacy and limits
+
+- **No login.** Anyone who can connect can use it, so the chart's network policy
+  is closed until you name the clients. It connects to nothing.
+- The log has status, sizes and time. No text of a page, no names.
+- The official ONNX Runtime wheels send usage events to Microsoft by default;
+  the image and `server.py` set `ORT_DISABLE_TELEMETRY=1`.
+- The boxes are those of the PaddleX pipeline, up to rounding: the resize
+  differs from OpenCV's on x86 by one step in a few pixels
+  ([`resize.py`](resize.py)).
+
+## Build
+
+`just smoke-layout` builds the image for the machine you are on, runs the tests
+and asks the server about a page it draws itself.
+
+Licences of everything in the image: [`LICENSES/`](LICENSES/README.md). The
+model's card names Apache 2.0 only as a tag.

@@ -6,8 +6,10 @@ Helm chart.
 | server | what | image | chart |
 |---|---|---|---|
 | [`whisper/`](whisper/README.md) | speech to text (whisper.cpp) with CUDA, for a Jetson Orin | `ghcr.io/opwerm/whisper-server` | `oci://ghcr.io/opwerm/charts/whisper-server` |
+| [`layout/`](layout/README.md) | the blocks of a scanned page and their reading order (PP-DocLayoutV4), on the processor, amd64 and arm64; not released yet | `ghcr.io/opwerm/layout-server` | `oci://ghcr.io/opwerm/charts/layout-server` |
 
-**Licences.** The files of this repository are MIT. The images are not: they hold
+**Licences.** The files of this repository are MIT, except those a server's
+`LICENSES/` names otherwise. The images are not: they hold
 programs and models under their own licences, and **the whisper-server image
 holds NVIDIA libraries that are not open source**
 ([`whisper/LICENSES/NVIDIA.md`](whisper/LICENSES/NVIDIA.md)). This project is not
