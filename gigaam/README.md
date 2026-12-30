@@ -24,9 +24,10 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
  "unread": []}
 ```
 
-- **Containers:** Ogg (Opus, Vorbis), WAV, MP3, FLAC, MP4/M4A (AAC, MP3, Opus,
-  FLAC) and WebM (Opus, Vorbis). The reader is chosen by the first bytes and
-  forced; playlists and lists of files are not read.
+- **Containers:** Ogg (Opus, Vorbis), WAV (PCM of 8 to 32 bits, or float),
+  MP3, FLAC, MP4/M4A (AAC, MP3, Opus, FLAC) and WebM (Opus, Vorbis). The reader
+  is chosen by the first bytes and forced; playlists and lists of files are not
+  read.
 - **Form fields:** `file`; `response_format` (`json`, the default, or
   `verbose_json`); `language`, a code of the list above (`auto`, or a code the
   model does not have, is left to the model). Other fields are ignored.
@@ -37,18 +38,29 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
   speech the model gives no text, or far too little, while their halves give
   all words. When a piece longer than 4 s gives fewer than 3 characters for
   each second, it is cut at its quietest place near the middle and both halves
-  are read, again down to about 4 s; the longer reading is kept. Such pieces
-  cost up to about four times the work.
-- **`unread`** (`verbose_json`) lists the times, `{"start": , "end": }`, where
-  the voice detector heard speech and the model gave no text at any size. It is
-  empty when there is nothing. Music and noise can look like speech, so it is
-  not an error; where it matters that no speech is lost, listen there. A piece
-  that gave some text, but not all of it, is not listed.
-- **Cut and damaged files.** A FLAC, MP4 or WAV file that is cut short or
-  damaged is refused with 400. An MP3, Ogg or WebM recording that is cut or
-  damaged gives the text up to the damage, or around it, with status 200. So an
-  MP3 cut out of a longer one, MP3s glued together and an MP3 with bytes that
-  are no audio at the end are read.
+  are read, again down to about 4 s; the longer reading is kept. A reading of
+  parts in which one word comes four times or more in a row is not taken. In a
+  mix of several voices the parts can still give words that nobody said. Such
+  pieces cost up to about four times the work.
+- **Time.** Every piece is read once first; the thin ones are read again after
+  that, the emptiest first, while `--max-work-seconds` is not used up. A piece
+  that is not reached keeps its first reading. So 408 comes only when the first
+  reading does not end in time.
+- **`unread`** lists the times, `{"start": , "end": }`, where the voice detector
+  heard speech and the answer has no text for it: nothing came out down to parts
+  of about 4 s, or there was no time to try. It is **only in `verbose_json`**,
+  not in `json`, the default. It is empty when there is nothing. Music and noise
+  can look like speech, so it is not an error; where it matters that no speech
+  is lost, ask for `verbose_json` and listen there. A piece that gave some text,
+  but not all of it, is not listed.
+- **Cut and damaged files.** An MP4 file that is cut short or damaged is refused
+  with 400, and so is a FLAC file that gives fewer samples, by more than one
+  block, than its header says it holds (a header that says nothing is not
+  checked). A WAV, MP3, Ogg or WebM recording that is cut or damaged gives the
+  text up to the damage, or around it, with status 200; damage inside a WAV
+  cannot be seen at all. So a WAV written to a pipe, with no or a wrong length
+  in its header, is read, as are an MP3 cut out of a longer one and MP3s glued
+  together.
 - **Not in the answer:** `language`, `avg_logprob`, `no_speech_prob`: the engine
   gives no such estimate for this model.
 - `build` changes when an answer can change: the code, the models, the engine,
@@ -61,7 +73,7 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
 |---|---|---|
 | 400 | `audio`, `request` | damaged or without sound; not a form, no `file`, another `response_format` |
 | 404 | `unknown` | another path |
-| 408 | `timeout` | over `--max-work-seconds` |
+| 408 | `timeout` | decoding, or the first reading, over `--max-work-seconds` |
 | 413 | `too_large`, `too_long` | over `--max-bytes`, over `--max-seconds` |
 | 415 | `audio` | not one of the containers above |
 | 429 | `busy` | a recording is at work; see `Retry-After` |
@@ -99,8 +111,9 @@ it is worked on.
 --engine-version 0.6.0 --service <name> --reach network`, and
 `--allow-plain-http` inside a cluster. Its default `--language auto` is right.
 The answers carry no language, so the driver reports none. A recording of hours
-takes many minutes: give the driver a `--wall` that fits (its default is 15
-minutes; see [`SETTINGS.md`](SETTINGS.md) for the speed measured).
+takes many minutes, in the worst case all of `--max-work-seconds` (30 minutes):
+give the driver a `--wall` that fits (its default is 15 minutes; see
+[`SETTINGS.md`](SETTINGS.md) for the speed measured).
 
 ## Release
 

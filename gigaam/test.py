@@ -156,11 +156,41 @@ class Decode(unittest.TestCase):
         # The limit, and what the decoder had on its way: not the 600 s.
         self.assertLess((self.directory / "pcm").stat().st_size, 30 * RATE * 4)
 
-    def test_a_file_that_is_cut_is_refused(self):
-        for name in ("en.wav", "en.flac", "fast.mp4"):
+    def test_a_flac_or_mp4_that_is_cut_is_refused(self):
+        for name in ("en.flac", "fast.mp4"):
             data = (AUDIO / name).read_bytes()
             self.assertGreater(self.decode(data), 2 * RATE, name)
             self.refused(data[:len(data) // 2], 400)
+
+    def test_honest_flac_files_are_read_whole(self):
+        data = (AUDIO / "en.flac").read_bytes()
+        whole = self.decode(data)
+        for tail in (b"TAG" + bytes(125), bytes(4096), b"not audio " * 4):
+            self.assertEqual(self.decode(data + tail), whole, tail[:3])
+        # A total of 0: the writer did not know it.
+        unknown = data[:21] + bytes([data[21] & 0xF0]) + bytes(4) + data[26:]
+        self.assertEqual(self.decode(unknown), whole)
+        # A header that says a little more than there is, less than a block.
+        block = int.from_bytes(data[10:12], "big")
+        packed = int.from_bytes(data[18:26], "big")
+        for more, ok in ((block // 2, True), (2 * block, False)):
+            said = data[:18] + (packed + more).to_bytes(8, "big") + data[26:]
+            if ok:
+                self.assertEqual(self.decode(said), whole)
+            else:
+                self.refused(said, 400)
+
+    def test_honest_wav_files_are_read(self):
+        data = wav(2)
+        sound = data[44:]
+        for length, body in ((0, sound), (len(sound) + 1, sound + b"\0\0"), (0xFFFFFFFF, sound),
+                             (len(sound) + 1000, sound)):
+            made = data[:40] + struct.pack("<I", length) + body
+            self.assertEqual(self.decode(made), 2 * RATE, length)
+        for tail in (b"x", b"TAG" + bytes(125)):
+            self.assertGreaterEqual(self.decode(data + tail), 2 * RATE)
+        # A cut one gives its sound up to the cut.
+        self.assertEqual(self.decode(data[:44 + len(sound) // 2]), RATE)
 
     def test_an_mp3_cut_out_of_a_longer_one_is_read(self):
         data = (AUDIO / "en.mp3").read_bytes()
@@ -433,7 +463,7 @@ class Thin:
         if seconds > self.most or 1.0 in values:
             text = self.little
         else:
-            text = " ".join(["word"] * round(seconds))
+            text = " ".join(f"word{i}" for i in range(round(seconds)))
         return type("Result", (), {"text": text})()
 
     def cancel(self):
@@ -486,6 +516,62 @@ class Again(unittest.TestCase):
         self.assertTrue(found)
         self.assertEqual(len(unread), 1)
         self.assertTrue(unread[0][0] <= 1 < unread[0][1] < 6, unread)
+
+    def test_a_word_over_and_over_is_not_taken(self):
+        class Loop(Thin):
+            def run(self, pcm, language=None):
+                text = "" if len(pcm) == 4 * 8 * RATE else self.little
+                return type("Result", (), {"text": text})()
+
+        # In one part, or only between the parts.
+        for said in ("Yeah yeah, yeah. Yeah! Merci beaucoup", "no no no no", "yeah, yeah"):
+            self.assertEqual(self.read_it(Loop(most=0, little=said), seconds=8), ([], [(0.0, 8.0)]), said)
+        found, _ = self.read_it(Loop(most=0, little="no no no, never ever again"), seconds=8)
+        self.assertEqual(len(found), 2)
+        # The part that repeats is left out; the words of the others stay.
+        found, unread = self.read_it(Thin(most=6, little="no no no no"), marked=[1])
+        self.assertTrue(found)
+        self.assertFalse([t for _, _, t in found if "no no" in t])
+        self.assertEqual(len(unread), 1)
+
+    def pieces_of(self, session, spans, deadline=60):
+        engine = self.engine([(a * RATE, b * RATE) for a, b in spans], session)
+        with tempfile.NamedTemporaryFile() as pcm:
+            pcm.write(bytes(4 * 40 * RATE))
+            pcm.flush()
+            return engine.transcribe(pcm.name, 40 * RATE, "", time.monotonic() + deadline, lambda: False)
+
+    def test_every_piece_once_first_then_the_emptiest(self):
+        class Order(Thin):
+            def run(self, pcm, language=None):
+                self.asked.append(len(pcm) / 4 / RATE)
+                return type("Result", (), {"text": "a few words" if self.asked[-1] > 15 else ""})()
+
+        session = Order(most=0)
+        self.pieces_of(session, [(0, 20), (22, 30)])
+        self.assertEqual(session.asked[:2], [20, 8])
+        self.assertLess(session.asked[2], 5)  # the empty one, of 8 s
+
+    def test_no_time_for_second_readings_is_no_error(self):
+        class Slow(Thin):
+            def run(self, pcm, language=None):
+                self.stop.clear()
+                self.asked.append(len(pcm) / 4 / RATE)
+                if len(self.asked) > 3 and self.stop.wait(20):
+                    raise RuntimeError("stopped")
+                return type("Result", (), {"text": {1: "", 2: "kept", 3: "thin"}.get(len(self.asked), "")})()
+
+            def cancel(self):
+                self.stop.set()
+
+        session = Slow(most=0)
+        session.stop = threading.Event()
+        began = time.monotonic()
+        found, unread = self.pieces_of(session, [(0, 10), (12, 13), (15, 25)], deadline=1)
+        self.assertLess(time.monotonic() - began, 1)
+        self.assertEqual(found, [(12.0, 13.0, "kept"), (15.0, 25.0, "thin")])
+        self.assertEqual(unread, [(0.0, 10.0)])
+        self.assertEqual(len(session.asked), 4)
 
     def test_the_cut_is_at_the_quietest_place_near_the_middle(self):
         values = array.array("f", [0.5]) * (12 * RATE)

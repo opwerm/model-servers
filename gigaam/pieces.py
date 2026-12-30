@@ -8,12 +8,15 @@ read again in parts. All positions are samples at RATE.
 
 import array
 import math
+import re
 
 RATE = 16000
 # A reading with fewer characters than this for each second is not trusted,
 # if the piece is longer than SHORTEST_CUT.
 SPARSE = 3
 SHORTEST_CUT = 4 * RATE
+# One word four times or more in a row.
+REPEATED = re.compile(r"\b(\w+)(?:\W+\1\b){3}", re.IGNORECASE)
 # Below the 25 s window of the engine.
 MAX_PIECE = 24 * RATE
 # Speech this close together is one piece, while it fits.
@@ -62,20 +65,36 @@ def quietest(samples):
     return low + (best + 5) * step
 
 
-def listen(start, end, read, hear):
-    """What hear(samples) makes of [start, end): the (start, end, text) read,
-    and the (start, end) that stayed empty at every size."""
-    samples = read(start, end - start)
-    text = hear(samples)
-    found = [(start, end, text)] if text else []
-    if end - start > SHORTEST_CUT and len(text) < SPARSE * (end - start) / RATE:
-        middle = start + quietest(samples)
-        first, lost_first = listen(start, middle, read, hear)
-        second, lost_second = listen(middle, end, read, hear)
-        halves = first + second
-        if len(" ".join(t for _, _, t in halves)) > len(text):
-            return halves, lost_first + lost_second
-    return found, [] if text else [(start, end)]
+def thin(start, end, text):
+    """Too little text for a piece of this length: it is read again in parts."""
+    return end - start > SHORTEST_CUT and len(text) < SPARSE * (end - start) / RATE
+
+
+def reading(start, end, text):
+    """One reading of [start, end): the (start, end, text) read, and the
+    (start, end) that gave nothing."""
+    return ([(start, end, text)], []) if text else ([], [(start, end)])
+
+
+def listen(start, end, text, read, hear):
+    """What [start, end) says, when its first reading was `text`: as
+    reading() gives it, from the halves if they give more."""
+    if thin(start, end, text):
+        middle = start + quietest(read(start, end - start))
+        found, lost = [], []
+        for first, last in ((start, middle), (middle, end)):
+            again = hear(read(first, last - first))
+            # A part of a piece can make the model say one word over and over.
+            if REPEATED.search(again):
+                again = ""
+            got, gone = listen(first, last, again, read, hear)
+            found += got
+            lost += gone
+        said = " ".join(t for _, _, t in found)
+        # The halves can also repeat a word between them.
+        if len(said) > len(text) and not REPEATED.search(said):
+            return found, lost
+    return reading(start, end, text)
 
 
 def pack(spans, longest=MAX_PIECE, gap=JOIN_GAP):
