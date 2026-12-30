@@ -87,4 +87,13 @@ helm template t "$chart" --set podSecurityContext.runAsUser=0 >"$out/gate-overri
 has gate-override "runAsUser: 65532"
 hasnot gate-override "runAsUser: 0"
 
+# gigaam
+chart=gigaam/chart
+common gigaam-server "$chart" gigaam gigaam-digest
+has gigaam "sizeLimit: 1Gi"
+helm lint --strict "$chart" -f "$chart/examples/one-client.yaml"
+helm template t "$chart" -f "$chart/examples/one-client.yaml" >"$out/gigaam-client.yaml"
+hasnot gigaam-client "ingress: []"
+has gigaam-client "app: my-client"
+
 echo "test-chart: passed"

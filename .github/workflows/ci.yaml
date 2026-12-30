@@ -34,6 +34,7 @@ jobs:
       build: ${{ steps.diff.outputs.build }}
       layout: ${{ steps.diff.outputs.layout }}
       gate: ${{ steps.diff.outputs.gate }}
+      gigaam: ${{ steps.diff.outputs.gigaam }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,8 +46,9 @@ jobs:
           build=false
           layout=false
           gate=false
+          gigaam=false
           case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch) build=true layout=true gate=true ;;
+            workflow_dispatch) build=true layout=true gate=true gigaam=true ;;
             pull_request)
               # The server's directory and what its build reads from the root.
               files=$(git diff --no-renames --name-only HEAD^1 HEAD)
@@ -59,11 +61,15 @@ jobs:
               if grep -qE '^(gate/|whisper/cuda/|\.dockerignore$|LICENSE$|scripts/(check-libs|release-gate)\.sh$)' <<<"$files"; then
                 gate=true
               fi
+              if grep -qE '^(gigaam/|whisper/LICENSES/|\.dockerignore$|LICENSE$)' <<<"$files"; then
+                gigaam=true
+              fi
               ;;
           esac
           echo "build=$build" | tee -a "$GITHUB_OUTPUT"
           echo "layout=$layout" | tee -a "$GITHUB_OUTPUT"
           echo "gate=$gate" | tee -a "$GITHUB_OUTPUT"
+          echo "gigaam=$gigaam" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: changes
@@ -129,10 +135,28 @@ jobs:
           docker buildx build --progress plain --build-arg JOBS=4 \
             -f gate/Dockerfile --target smoke --output type=cacheonly .
 
+  gigaam:
+    needs: changes
+    if: needs.changes.outputs.gigaam == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build, tests and the server on made speech
+        run: |
+          docker buildx build --progress plain -f gigaam/Dockerfile --target smoke --output type=cacheonly .
+
   # The required status of the branch. A build may be skipped only when
   # `changes` said that it is not needed.
   check:
-    needs: [lint, changes, build, layout, gate-test, gate]
+    needs: [lint, changes, build, layout, gate-test, gate, gigaam]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -148,12 +172,14 @@ jobs:
           GATE_NEEDED: ${{ needs.changes.outputs.gate }}
           GATE_TEST: ${{ needs.gate-test.result }}
           GATE: ${{ needs.gate.result }}
+          GIGAAM_NEEDED: ${{ needs.changes.outputs.gigaam }}
+          GIGAAM: ${{ needs.gigaam.result }}
         run: |
           echo "lint=$LINT changes=$CHANGES needed=$NEEDED build=$BUILD layout-needed=$LAYOUT_NEEDED layout=$LAYOUT"
-          echo "gate-needed=$GATE_NEEDED gate-test=$GATE_TEST gate=$GATE"
+          echo "gate-needed=$GATE_NEEDED gate-test=$GATE_TEST gate=$GATE gigaam-needed=$GIGAAM_NEEDED gigaam=$GIGAAM"
           [ "$LINT" = success ]
           [ "$CHANGES" = success ]
-          for job in "$NEEDED:$BUILD" "$LAYOUT_NEEDED:$LAYOUT" "$GATE_NEEDED:$GATE_TEST" "$GATE_NEEDED:$GATE"; do
+          for job in "$NEEDED:$BUILD" "$LAYOUT_NEEDED:$LAYOUT" "$GATE_NEEDED:$GATE_TEST" "$GATE_NEEDED:$GATE" "$GIGAAM_NEEDED:$GIGAAM"; do
             case "$job" in
               true:success | false:skipped) ;;
               *) exit 1 ;;

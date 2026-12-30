@@ -1,0 +1,42 @@
+image:
+  repository: ghcr.io/opwerm/gigaam-server
+  # Empty: the chart's appVersion.
+  tag: ""
+  # sha256:...; the release fills it in.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Each pod works on one recording at a time; more pods work on more.
+replicas: 1
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Empty: the image's own, ["--listen", "0.0.0.0:8080"]. Setting args replaces
+# all of them, so keep --listen. --threads should fit the processors given.
+args: []
+
+# A recording is decoded into /tmp while it is worked on: two hours, the longest
+# by default, are about 460 MB.
+tmpSizeLimit: 1Gi
+
+# Measured on one amd64 machine only (SETTINGS.md): up to 950 MiB resident.
+resources:
+  requests:
+    cpu: "2"
+    memory: 1536Mi
+  limits:
+    memory: 2Gi
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The server has no login, so the network policy is closed: with no peers here,
+# nothing can connect. Each entry is a NetworkPolicy peer, for example
+#   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}
+#     podSelector: {matchLabels: {app: my-client}}
+networkPolicy:
+  ingressFrom: []
