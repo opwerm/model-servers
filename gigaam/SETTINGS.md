@@ -13,7 +13,7 @@ with the code.
 | longest piece | 24 s | the engine encodes at most 25 s in one window (`k_safe_audio_ms` in `src/arch/gigaam/model.cpp`); above that it would use overlapping windows of its own |
 | stretches joined | when at most 1 s apart and together at most 24 s | set here, not tuned |
 | detector's block | 600 s, the last 30 s looked at again | bounds the memory of a long recording |
-| read again in parts | a piece longer than 4 s with fewer than 3 characters for each second; cut at the quietest 100 ms of its middle third; a reading of parts with one word four times in a row is dropped | set here; speech has far more characters; see below |
+| read again in parts | a piece longer than 4 s with fewer than 3 characters for each second; cut at the quietest 100 ms of its middle third; the reading of a part that is nothing but one word, 8 times or more, is dropped | set here; speech has far more characters; see below |
 | order of the readings | every piece once, then the thin ones, the emptiest first; these stop 10 s (a tenth of the time, if less) before `--max-work-seconds` | set here |
 | decoder | FFmpeg 8.1.4, one protocol (`file`), no lists, the reader chosen by the first bytes | as whisper-server's, plus MP4 and WebM |
 

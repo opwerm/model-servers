@@ -24,7 +24,7 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
  "unread": []}
 ```
 
-- **Containers:** Ogg (Opus, Vorbis), WAV (PCM of 8 to 32 bits, or float),
+- **Containers:** Ogg (Opus, Vorbis), WAV (PCM of 8 to 32 bits, or 32-bit float),
   MP3, FLAC, MP4/M4A (AAC, MP3, Opus, FLAC) and WebM (Opus, Vorbis). The reader
   is chosen by the first bytes and forced; playlists and lists of files are not
   read.
@@ -38,10 +38,11 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
   speech the model gives no text, or far too little, while their halves give
   all words. When a piece longer than 4 s gives fewer than 3 characters for
   each second, it is cut at its quietest place near the middle and both halves
-  are read, again down to about 4 s; the longer reading is kept. A reading of
-  parts in which one word comes four times or more in a row is not taken. In a
-  mix of several voices the parts can still give words that nobody said. Such
-  pieces cost up to about four times the work.
+  are read, again down to about 4 s; the longer reading is kept. Such pieces
+  cost up to about four times the work.
+- **Invented words.** In a mix of several voices the parts can give words that
+  nobody said, and these can stay in the text. Only one thing is dropped: the
+  reading of a part that is nothing but one word, 8 times or more.
 - **Time.** Every piece is read once first; the thin ones are read again after
   that, the emptiest first, while `--max-work-seconds` is not used up. A piece
   that is not reached keeps its first reading. So 408 comes only when the first
@@ -56,11 +57,12 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
 - **Cut and damaged files.** An MP4 file that is cut short or damaged is refused
   with 400, and so is a FLAC file that gives fewer samples, by more than one
   block, than its header says it holds (a header that says nothing is not
-  checked). A WAV, MP3, Ogg or WebM recording that is cut or damaged gives the
-  text up to the damage, or around it, with status 200; damage inside a WAV
-  cannot be seen at all. So a WAV written to a pipe, with no or a wrong length
-  in its header, is read, as are an MP3 cut out of a longer one and MP3s glued
-  together.
+  checked). A part cut out of a FLAC file with `ffmpeg -c copy` keeps the old
+  length in its header, so it is refused too. A WAV, MP3, Ogg or WebM
+  recording that is cut or damaged gives the text up to the damage, or around
+  it, with status 200; damage inside a WAV cannot be seen at all. So a WAV
+  written to a pipe, with no or a wrong length in its header, is read, as are an
+  MP3 cut out of a longer one and MP3s glued together.
 - **Not in the answer:** `language`, `avg_logprob`, `no_speech_prob`: the engine
   gives no such estimate for this model.
 - `build` changes when an answer can change: the code, the models, the engine,

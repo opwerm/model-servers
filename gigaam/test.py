@@ -517,22 +517,24 @@ class Again(unittest.TestCase):
         self.assertEqual(len(unread), 1)
         self.assertTrue(unread[0][0] <= 1 < unread[0][1] < 6, unread)
 
-    def test_a_word_over_and_over_is_not_taken(self):
+    def parts_say(self, said, whole=""):
+        """An 8 s piece that reads as `whole`, and each of its parts as `said`."""
         class Loop(Thin):
             def run(self, pcm, language=None):
-                text = "" if len(pcm) == 4 * 8 * RATE else self.little
-                return type("Result", (), {"text": text})()
+                return type("Result", (), {"text": whole if len(pcm) == 4 * 8 * RATE else said})()
 
-        # In one part, or only between the parts.
-        for said in ("Yeah yeah, yeah. Yeah! Merci beaucoup", "no no no no", "yeah, yeah"):
-            self.assertEqual(self.read_it(Loop(most=0, little=said), seconds=8), ([], [(0.0, 8.0)]), said)
-        found, _ = self.read_it(Loop(most=0, little="no no no, never ever again"), seconds=8)
-        self.assertEqual(len(found), 2)
-        # The part that repeats is left out; the words of the others stay.
-        found, unread = self.read_it(Thin(most=6, little="no no no no"), marked=[1])
-        self.assertTrue(found)
-        self.assertFalse([t for _, _, t in found if "no no" in t])
-        self.assertEqual(len(unread), 1)
+        return self.read_it(Loop(most=0), seconds=8)
+
+    def test_words_that_people_repeat_are_kept(self):
+        for said, whole in (("no no no no", ""), ("no no", ""), ("no no no no", "Yes."),
+                            ("yeah " * 7, ""), ("yeah " * 8 + "no", "")):
+            found, unread = self.parts_say(said, whole)
+            self.assertEqual(({t for _, _, t in found}, unread), ({said.strip()}, []), (said, whole))
+
+    def test_a_reading_of_one_word_over_and_over_is_not_taken(self):
+        for said in ("yeah " * 8, "Yeah, yeah. " * 6):
+            self.assertEqual(self.parts_say(said), ([], [(0.0, 8.0)]), said)
+            self.assertEqual(self.parts_say(said, "Yes."), ([(0.0, 8.0, "Yes.")], []), said)
 
     def pieces_of(self, session, spans, deadline=60):
         engine = self.engine([(a * RATE, b * RATE) for a, b in spans], session)
