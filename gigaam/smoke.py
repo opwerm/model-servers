@@ -4,11 +4,15 @@ make-audio.sh.
 smoke.py SERVER.py AUDIO-DIR
 """
 
+import contextlib
+import difflib
 import json
+import re
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -104,11 +108,34 @@ def main():
         # Every round of the recording, about 16 s, has both sentences.
         assert text.count("river") >= seconds // 25 and text.count("реку") >= seconds // 25, "speech is missing"
 
+        began = time.monotonic()
+        body = transcribe("nopause.ogg")
+        took = time.monotonic() - began
+        said = re.findall(r"[a-z]+", (audio / "nopause.txt").read_text().lower())
+        heard = re.findall(r"[a-z]+", body["text"].lower())
+        matched = sum(m.size for m in difflib.SequenceMatcher(None, said, heard, autojunk=False).get_matching_blocks())
+        print(f"smoke: {body['duration']:.0f} s without a pause in {took:.1f} s: {matched} of {len(said)} words, "
+              f"{len(body['segments'])} segments, {len(body['unread'])} unread")
+        assert matched >= 0.95 * len(said), "speech is lost"
+
         url_post = url + "/v1/audio/transcriptions"
         assert ask(url_post, b"RIFF\x00\x00\x00\x00WAVEgarbage", response_format="json") == (400, {"error": "audio"})
         assert ask(url_post, b"#EXTM3U\n/etc/passwd\n", response_format="json") == (415, {"error": "audio"})
         assert list(Path(tempfile.gettempdir()).glob("gigaam-*")) == [], "temporary files are left"
         assert server.poll() is None
+
+        # Told to stop while a recording is at work: it ends at once and clean.
+        def cut_off():
+            with contextlib.suppress(Exception):
+                ask(url_post, (audio / "nopause.ogg").read_bytes(), response_format="json")
+
+        long = threading.Thread(target=cut_off, daemon=True)
+        long.start()
+        time.sleep(3)
+        assert long.is_alive(), "nothing was at work"
+        server.terminate()
+        assert server.wait(timeout=20) == 0, f"ended with {server.returncode}"
+        assert list(Path(tempfile.gettempdir()).glob("gigaam-*")) == [], "temporary files are left"
     finally:
         server.terminate()
         server.wait(timeout=60)

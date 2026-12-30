@@ -49,6 +49,38 @@ class Refused(Exception):
         self.status, self.word = status, word
 
 
+def mp3_frame(data, at):
+    """(what stays the same from frame to frame, length) of the MPEG layer III
+    frame header at `at`, or None."""
+    if at + 4 > len(data) or data[at] != 0xFF or data[at + 1] & 0xE6 != 0xE2:
+        return None
+    version, bitrate, rate = data[at + 1] >> 3 & 3, data[at + 2] >> 4, data[at + 2] >> 2 & 3
+    if version == 1 or bitrate in (0, 15) or rate == 3:
+        return None
+    kbits = ((32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320) if version == 3 else
+             (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160))[bitrate - 1]
+    hertz = (44100, 48000, 32000)[rate] >> {3: 0, 2: 1, 0: 2}[version]
+    length = (144 if version == 3 else 72) * kbits * 1000 // hertz + (data[at + 2] >> 1 & 1)
+    return (version, rate), length
+
+
+def cut_mp3(head):
+    """True when three MP3 frames follow each other somewhere in `head`: an
+    MP3 cut out of a longer one starts inside a frame."""
+    at = head.find(b"\xff")
+    while at >= 0:
+        first = next_at = None
+        for count in range(3):
+            frame = mp3_frame(head, at if count == 0 else next_at)
+            if not frame or (first and frame[0] != first):
+                break
+            first, next_at = frame[0], (at if count == 0 else next_at) + frame[1]
+        else:
+            return True
+        at = head.find(b"\xff", at + 1)
+    return False
+
+
 def container(head):
     """ffmpeg's name of the reader for a file that starts like this. The reader
     is chosen here and forced, so that the content cannot choose another one."""
@@ -64,6 +96,8 @@ def container(head):
         return "mov"
     if head[:4] == b"\x1a\x45\xdf\xa3":
         return "matroska"
+    if cut_mp3(head):
+        return "mp3"
     raise Refused(415, "audio")
 
 
@@ -71,14 +105,20 @@ def decode(ffmpeg, source, target, max_seconds, timeout):
     """The sound of `source` as mono 16 kHz f32le in `target`. Returns the
     number of samples."""
     with open(source, "rb") as f:
-        reader = container(f.read(12))
+        reader = container(f.read(8192))
     # -t before -i limits what is read; one second more shows that it was longer.
     command = [ffmpeg, "-nostdin", "-y", "-v", "quiet", "-max_alloc", str(1 << 28),
                "-protocol_whitelist", "file", "-t", str(max_seconds + 1), "-f", reader]
+    # A file of these that is cut or damaged is refused, not read in part.
+    if reader in ("mov", "flac", "mp3", "wav"):
+        command.append("-xerror")
     if reader == "mov":
         command += ["-enable_drefs", "0"]  # no data from other files
     command += ["-i", str(source), "-map", "0:a:0", "-vn", "-ac", "1", "-ar", str(pieces.RATE),
-                "-c:a", "pcm_f32le", "-f", "f32le", str(target)]
+                "-c:a", "pcm_f32le", "-f", "f32le",
+                # -t goes by the times in the file, which can all be wrong: the
+                # output is bounded too.
+                "-fs", str((max_seconds + 1) * pieces.RATE * BYTES_PER_SAMPLE), str(target)]
     try:
         # ffmpeg's messages quote the file, so they go nowhere.
         done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -92,6 +132,13 @@ def decode(ffmpeg, source, target, max_seconds, timeout):
         raise Refused(400, "audio")
     if samples > max_seconds * pieces.RATE:
         raise Refused(413, "too_long")
+    with open(target, "rb") as f:
+        while block := f.read(1 << 20):
+            # The highest byte of each number: these two are NaN, infinity
+            # and sizes that no sound has.
+            top = block[3::4]
+            if b"\x7f" in top or b"\xff" in top:
+                raise Refused(400, "audio")
     return samples
 
 
@@ -135,7 +182,8 @@ class Engine:
             watcher.join()
 
     def transcribe(self, pcm, total, language, deadline, gone):
-        """[(start, end, text)] of the recording in `pcm`."""
+        """[(start, end, text)] of the recording in `pcm`, and the [(start,
+        end)] of speech that gave no text."""
         # A language the model was not trained on is not passed: it then
         # works without one, as with "auto".
         language = language if language in self.languages else None
@@ -144,26 +192,31 @@ class Engine:
                 f.seek(start * BYTES_PER_SAMPLE)
                 return f.read(count * BYTES_PER_SAMPLE)
 
-            spans = pieces.pack(pieces.speech(total, read, self.detect))
-            found = []
-            for start, end in spans:
-                left = deadline - time.monotonic()
-                if left <= 0:
+            def hear(samples):
+                if time.monotonic() >= deadline:
                     raise Refused(408, "timeout")
                 if gone():
                     raise ConnectionError
                 try:
                     with self.watched(deadline, gone):
-                        text = self.session.run(read(start, end - start), language=language).text.strip()
+                        return self.session.run(samples, language=language).text.strip()
                 except Exception:
                     if time.monotonic() >= deadline:
                         raise Refused(408, "timeout") from None
                     if gone():
                         raise ConnectionError from None
                     raise
-                if text:
-                    found.append((start / pieces.RATE, end / pieces.RATE, text))
-        return found
+
+            found, unread = [], []
+            for start, end in pieces.pack(pieces.speech(total, read, self.detect)):
+                got, lost = pieces.listen(start, end, read, hear)
+                found += [(s / pieces.RATE, e / pieces.RATE, t) for s, e, t in got]
+                for s, e in lost:
+                    s, e = s / pieces.RATE, e / pieces.RATE
+                    if unread and unread[-1][1] == s:
+                        s = unread.pop()[0]
+                    unread.append((s, e))
+        return found, unread
 
 
 def libraries():
@@ -214,7 +267,7 @@ def parts(content_type, body):
     raise Refused(400, "request")
 
 
-def answer_of(response_format, seconds, found, build):
+def answer_of(response_format, seconds, found, unread, build):
     text = " ".join(t for _, _, t in found)
     if response_format == "json":
         return {"text": text}
@@ -222,7 +275,8 @@ def answer_of(response_format, seconds, found, build):
     # fields: the engine gives none for this model.
     return {"task": "transcribe", "duration": round(seconds, 3), "text": text, "build": build,
             "segments": [{"id": i, "start": round(s, 3), "end": round(e, 3), "text": t}
-                         for i, (s, e, t) in enumerate(found)]}
+                         for i, (s, e, t) in enumerate(found)],
+            "unread": [{"start": round(s, 3), "end": round(e, 3)} for s, e in unread]}
 
 
 class Deadline(socket.SocketIO):
@@ -253,6 +307,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # the library's lines quote the request
         pass
 
+    def parse_request(self):  # reads the headers: the request has arrived
+        whole = super().parse_request()
+        self.server.waiting.pop(self.request, None)
+        return whole
+
     def handle_expect_100(self):
         try:
             self.length()
@@ -279,8 +338,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def length(self):
-        value = self.headers.get("Content-Length", "")
-        if not value.isascii() or not value.isdigit() or "Transfer-Encoding" in self.headers:
+        values = self.headers.get_all("Content-Length", [])
+        value = values[0] if len(values) == 1 else ""
+        if not value.isascii() or not value.isdigit() or len(value) > 18 or "Transfer-Encoding" in self.headers:
             raise Refused(400, "request")
         if int(value) > self.server.max_bytes:
             raise Refused(413, "too_large")
@@ -335,9 +395,9 @@ class Handler(BaseHTTPRequestHandler):
             del fields, body
             total = decode(self.server.ffmpeg, source, pcm, self.server.max_seconds, deadline - time.monotonic())
             source.unlink()
-            found = self.server.engine.transcribe(pcm, total, language, deadline, self.gone)
+            found, unread = self.server.engine.transcribe(pcm, total, language, deadline, self.gone)
         seconds = total / pieces.RATE
-        return answer_of(wanted, seconds, found, self.server.engine.build), seconds, len(found)
+        return answer_of(wanted, seconds, found, unread, self.server.engine.build), seconds, len(found)
 
     def do_POST(self):
         started = time.monotonic()
@@ -384,20 +444,33 @@ class Connections(socketserver.ThreadingMixIn):
         self.engine = None
         self.place = threading.Lock()
         self.open = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.waiting = {}  # connections whose request has not arrived, oldest first
         self.ffmpeg = ffmpeg
         self.max_bytes, self.max_seconds = max_bytes, max_seconds
         self.max_work_seconds, self.read_timeout = max_work_seconds, read_timeout
 
     def process_request(self, request, client_address):
-        if not self.open.acquire(blocking=False):
+        if not self.open.acquire(blocking=False) and not self.make_room():
             self.shutdown_request(request)
             return
+        self.waiting[request] = None
         super().process_request(request, client_address)
+
+    def make_room(self):
+        """All connections are taken: the oldest one that has sent no request
+        is closed, so that idle ones cannot keep /health from answering."""
+        for oldest in list(self.waiting)[:1]:
+            self.waiting.pop(oldest, None)
+            with contextlib.suppress(OSError):
+                oldest.shutdown(socket.SHUT_RDWR)
+            return self.open.acquire(timeout=1)
+        return False
 
     def process_request_thread(self, request, client_address):
         try:
             super().process_request_thread(request, client_address)
         finally:
+            self.waiting.pop(request, None)
             self.open.release()
 
     def handle_error(self, request, client_address):  # no traceback in the log
@@ -466,8 +539,12 @@ def main():
         print(f"ready build={server.engine.build} threads={args.threads}", file=sys.stderr, flush=True)
         try:
             threading.Event().wait()
-        finally:
+        except (SystemExit, KeyboardInterrupt):
             clean()
+            sys.stderr.flush()
+            # A recording can be at work in the engine: the interpreter must
+            # not be taken down under it.
+            os._exit(0)
 
 
 if __name__ == "__main__":

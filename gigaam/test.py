@@ -2,6 +2,7 @@
 and what is answered and logged. Needs ffmpeg; smoke.sh runs it inside the
 image."""
 
+import array
 import contextlib
 import http.client
 import io
@@ -10,17 +11,41 @@ import os
 import shutil
 import socket
 import struct
+import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import pieces
 import server
 
 FFMPEG = os.environ.get("FFMPEG", "/usr/local/bin/ffmpeg")
+# The recordings that make-audio.sh made.
+AUDIO = Path(os.environ.get("AUDIO", "/smoke/audio"))
 RATE = pieces.RATE
+
+
+def zero_times(webm, copies):
+    """The clusters of a WebM, `copies` times, every one saying time zero."""
+    cluster = b"\x1f\x43\xb6\x75"
+    start = webm.find(cluster)
+    head, body = webm[:start], bytearray(webm[start:])
+    index = body.find(b"\x1c\x53\xbb\x6b")  # the seek index, after the clusters
+    if index > 0:
+        del body[index:]
+    at = body.find(cluster)
+    while at >= 0:
+        stamp = body.find(b"\xe7", at + 4, at + 20)
+        length = body[stamp + 1] & 0x7F
+        body[stamp + 2:stamp + 2 + length] = bytes(length)
+        at = body.find(cluster, at + 4)
+    segment = head.find(b"\x18\x53\x80\x67")  # its size becomes "unknown"
+    head = head[:segment + 4] + b"\x01\xff\xff\xff\xff\xff\xff\xff" + head[segment + 12:]
+    return head + bytes(body) * copies
 
 
 def wav(seconds, rate=RATE, sample=0):
@@ -126,12 +151,37 @@ class Decode(unittest.TestCase):
         self.refused(wav(11), 413, max_seconds=10)
         self.assertEqual(self.decode(wav(10), max_seconds=10), 10 * RATE)
 
+    def test_times_that_are_all_wrong_do_not_fill_the_disk(self):
+        self.refused(zero_times((AUDIO / "quiet.webm").read_bytes(), 10), 413, max_seconds=10)
+        # The limit, and what the decoder had on its way: not the 600 s.
+        self.assertLess((self.directory / "pcm").stat().st_size, 30 * RATE * 4)
+
+    def test_a_file_that_is_cut_is_refused(self):
+        for name in ("en.wav", "en.flac", "fast.mp4"):
+            data = (AUDIO / name).read_bytes()
+            self.assertGreater(self.decode(data), 2 * RATE, name)
+            self.refused(data[:len(data) // 2], 400)
+
+    def test_an_mp3_cut_out_of_a_longer_one_is_read(self):
+        data = (AUDIO / "en.mp3").read_bytes()
+        for start in (1001, 4097, 7777):
+            self.assertGreater(self.decode(data[start:]), RATE, start)
+        self.assertGreater(self.decode((AUDIO / "cover.mp3").read_bytes()), 2 * RATE)
+
+    def test_numbers_that_are_no_sound(self):
+        for value in (float("nan"), float("inf"), -float("inf")):
+            data = struct.pack("<f", value) * RATE
+            header = struct.pack("<IHHIIHH", 16, 3, 1, RATE, 4 * RATE, 4, 32)
+            self.refused(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + header + b"data" +
+                         struct.pack("<I", len(data)) + data, 400)
+
 
 class Fake:
     build = "fake-1"
 
     def __init__(self):
         self.found = [(0.0, 1.0, "private words"), (2.0, 2.5, "more")]
+        self.unread = []
         self.fault = None
         self.asked = []
         self.wait = threading.Event()
@@ -142,7 +192,7 @@ class Fake:
         self.wait.wait(30)
         if self.fault:
             raise self.fault
-        return self.found
+        return self.found, self.unread
 
 
 class Served(unittest.TestCase):
@@ -175,14 +225,17 @@ class Served(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body, {"task": "transcribe", "duration": 3.0, "text": "private words more", "build": "fake-1",
                                 "segments": [{"id": 0, "start": 0.0, "end": 1.0, "text": "private words"},
-                                             {"id": 1, "start": 2.0, "end": 2.5, "text": "more"}]})
+                                             {"id": 1, "start": 2.0, "end": 2.5, "text": "more"}],
+                                "unread": []})
         self.assertEqual(listening.engine.asked[0][:2], (3 * RATE, "nl"))
 
     def test_nothing_said_and_plain_json(self):
         listening = self.serve()
         listening.engine.found = []
+        listening.engine.unread = [(0.25, 0.75)]
         status, _, body = self.post(listening, *form(wav(1), response_format="verbose_json"))
         self.assertEqual((status, body["segments"], body["text"]), (200, [], ""))
+        self.assertEqual(body["unread"], [{"start": 0.25, "end": 0.75}])
         self.assertEqual(self.post(listening, *form(wav(1)))[2], {"text": ""})
 
     def test_one_recording_at_a_time(self):
@@ -238,7 +291,7 @@ class Served(unittest.TestCase):
                     break
                 time.sleep(0.02)
             seen.append(gone())
-            return []
+            return [], []
 
         listening.engine.transcribe = transcribe
         headers, body = form(wav(1))
@@ -250,6 +303,22 @@ class Served(unittest.TestCase):
                 break
             time.sleep(0.02)
         self.assertEqual(seen, [False, True])
+
+    def test_a_length_that_is_no_number(self):
+        listening = self.serve()
+        for length in ("9" * 5000, "-1", "1e3", "5\r\nContent-Length: 6"):
+            with socket.create_connection(("127.0.0.1", listening.server_address[1]), timeout=30) as client:
+                client.sendall(f"POST /v1/audio/transcriptions HTTP/1.1\r\nContent-Length: {length}\r\n\r\n".encode())
+                self.assertEqual(client.recv(100).split()[1], b"400", length[:20])
+
+    def test_health_beside_idle_connections(self):
+        listening = self.serve()
+        idle = [socket.create_connection(("127.0.0.1", listening.server_address[1]), timeout=30)
+                for _ in range(server.MAX_CONNECTIONS)]
+        for client in idle:
+            self.addCleanup(client.close)
+        for _ in range(3):
+            self.assertEqual(self.ask(listening, "GET", "/health")[0], 200)
 
     def test_health(self):
         listening = self.serve()
@@ -307,7 +376,7 @@ class Recognise(unittest.TestCase):
 
     def test_each_piece_with_its_time(self):
         engine = self.engine([(RATE, 2 * RATE), (5 * RATE, 8 * RATE)], Session())
-        self.assertEqual(self.run_on(engine, "nl"), [(1.0, 2.0, "words"), (5.0, 8.0, "words")])
+        self.assertEqual(self.run_on(engine, "nl"), ([(1.0, 2.0, "words"), (5.0, 8.0, "words")], []))
         self.assertEqual(engine.session.asked, [(RATE, "nl"), (3 * RATE, "nl")])
 
     def test_a_language_the_model_does_not_have_is_left_out(self):
@@ -318,7 +387,7 @@ class Recognise(unittest.TestCase):
 
     def test_silence_does_not_reach_the_model(self):
         engine = self.engine([], Session())
-        self.assertEqual(self.run_on(engine), [])
+        self.assertEqual(self.run_on(engine), ([], []))
         self.assertEqual(engine.session.asked, [])
 
     def test_time_is_over_and_the_client_is_gone(self):
@@ -343,7 +412,143 @@ class Recognise(unittest.TestCase):
         self.assertEqual(engine.session.asked, [])
 
 
+class Thin:
+    """Like the engine where it fails: nothing, or `little`, for a piece
+    longer than `most` seconds, and for one that holds a sample of 1; else a
+    word for each second."""
+
+    def __init__(self, most, little=""):
+        self.most, self.little, self.asked = most, little, []
+
+    def run(self, pcm, language=None):
+        values = array.array("f", pcm)
+        seconds = len(values) / RATE
+        self.asked.append(seconds)
+        if seconds > self.most or 1.0 in values:
+            text = self.little
+        else:
+            text = " ".join(["word"] * round(seconds))
+        return type("Result", (), {"text": text})()
+
+    def cancel(self):
+        pass
+
+
+class Again(unittest.TestCase):
+    """A piece that gave too little text is read again in parts."""
+
+    engine = Recognise.engine
+
+    def read_it(self, session, seconds=20, marked=()):
+        engine = self.engine([(0, seconds * RATE)], session)
+        values = array.array("f", bytes(4 * seconds * RATE))
+        for second in marked:
+            values[int(second * RATE)] = 1.0
+        with tempfile.NamedTemporaryFile() as pcm:
+            pcm.write(values.tobytes())
+            pcm.flush()
+            return engine.transcribe(pcm.name, seconds * RATE, "", time.monotonic() + 60, lambda: False)
+
+    def test_empty_above_a_length(self):
+        session = Thin(most=6)
+        found, unread = self.read_it(session)
+        self.assertEqual(unread, [])
+        self.assertEqual((found[0][0], found[-1][1]), (0.0, 20.0))
+        self.assertEqual([e for _, e, _ in found[:-1]], [s for s, _, _ in found[1:]])
+        self.assertAlmostEqual(sum(len(t.split()) for _, _, t in found), 20, delta=2)
+
+    def test_far_too_little_text_counts_as_empty(self):
+        found, _ = self.read_it(Thin(most=12, little="a word"))
+        self.assertGreater(len(found), 1)
+
+    def test_the_longer_reading_is_kept(self):
+        # Thin, but every part reads as nothing: the whole stays.
+        class Whole(Thin):
+            def run(self, pcm, language=None):
+                return type("Result", (), {"text": "all there is" if len(pcm) == 4 * 8 * RATE else ""})()
+
+        found, unread = self.read_it(Whole(most=0), seconds=8)
+        self.assertEqual((found, unread), ([(0.0, 8.0, "all there is")], []))
+
+    def test_what_stays_empty_is_named(self):
+        session = Thin(most=0)
+        self.assertEqual(self.read_it(session), ([], [(0.0, 20.0)]))
+        self.assertLess(min(session.asked), 4)
+        self.assertLess(len(session.asked), 32)
+        # A part with no text beside parts with text.
+        found, unread = self.read_it(Thin(most=6), marked=[1])
+        self.assertTrue(found)
+        self.assertEqual(len(unread), 1)
+        self.assertTrue(unread[0][0] <= 1 < unread[0][1] < 6, unread)
+
+    def test_the_cut_is_at_the_quietest_place_near_the_middle(self):
+        values = array.array("f", [0.5]) * (12 * RATE)
+        values[int(1 * RATE):int(1.5 * RATE)] = array.array("f", bytes(2 * RATE))  # quieter, far from the middle
+        values[int(7 * RATE):int(7.1 * RATE)] = array.array("f", [0.01]) * (RATE // 10)
+        self.assertAlmostEqual(pieces.quietest(values.tobytes()) / RATE, 7.05, delta=0.02)
+
+
+class Command(unittest.TestCase):
+    """What the decoder and the engine are started with."""
+
+    def test_the_decoder_is_bounded(self):
+        seen = []
+
+        def run(command, **kwargs):
+            seen.append(command)
+            return subprocess.CompletedProcess(command, 1)
+
+        with tempfile.TemporaryDirectory() as directory, unittest.mock.patch("subprocess.run", run):
+            source = Path(directory, "audio")
+            source.write_bytes(wav(1))
+            with self.assertRaises(server.Refused):
+                server.decode(FFMPEG, source, Path(directory, "pcm"), 60, 30)
+        before, after = seen[0][:seen[0].index("-i")], seen[0][seen[0].index("-i"):]
+        for option, value in (("-t", "61"), ("-protocol_whitelist", "file"), ("-max_alloc", str(1 << 28))):
+            self.assertIn(option, before)
+            self.assertEqual(before[before.index(option) + 1], value)
+        self.assertEqual(after[after.index("-fs") + 1], str(61 * RATE * 4))
+
+    def test_the_engine_reads_no_switches_from_outside(self):
+        seen = {}
+
+        def engine(*args):
+            seen.update(os.environ)
+            raise LookupError
+
+        outside = {"GGML_BACKEND_PATH": "x", "TRANSCRIBE_DUMP_DIR": "x", "TRANSCRIBE_LIBRARY": "kept"}
+        with unittest.mock.patch.dict(os.environ, outside), unittest.mock.patch.object(server, "Engine", engine), \
+                unittest.mock.patch.object(server, "listen"), unittest.mock.patch("signal.signal"), \
+                unittest.mock.patch("sys.argv", ["server.py"]), self.assertRaises(LookupError):
+            server.main()
+        self.assertEqual({k: v for k, v in seen.items() if k in outside}, {"TRANSCRIBE_LIBRARY": "kept"})
+
+    def test_the_detector_cuts_at_the_longest_piece(self):
+        engine = object.__new__(server.Engine)
+        engine.vad = unittest.mock.Mock()
+        engine.vad.run.return_value.segments = []
+        engine.detect(b"")
+        self.assertEqual(engine.vad.run.call_args.kwargs["max_speech_ms"], 24000)
+
+
 class Build(unittest.TestCase):
+    def test_it_changes_with_a_library_of_the_engine(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = [Path(directory, name) for name in ("model", "vad", "ffmpeg", "library")]
+            for file in files:
+                file.write_bytes(b"a")
+            with unittest.mock.patch.dict(sys.modules, {"transcribe_cpp": unittest.mock.MagicMock()}), \
+                    unittest.mock.patch.object(server, "libraries", lambda: [str(files[3])]):
+                first = server.Engine(*files[:2], 4, files[2]).build
+                files[3].write_bytes(b"b")
+                self.assertNotEqual(server.Engine(*files[:2], 4, files[2]).build, first)
+
+    def test_the_libraries_of_this_process_are_found(self):
+        maps = "7f00-7f01 r-xp 0 08:01 1 /opt/x/libggml-cpu-zen4.so\n7f01-7f02 r-xp 0 08:01 2 /lib/libc.so.6\n"
+        with unittest.mock.patch("builtins.open", unittest.mock.mock_open(read_data=maps)):
+            self.assertEqual(server.libraries(), ["/opt/x/libggml-cpu-zen4.so"])
+
+
     def test_it_changes_with_a_file_and_with_the_threads(self):
         with tempfile.NamedTemporaryFile() as f:
             f.write(b"a")
