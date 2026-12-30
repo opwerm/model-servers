@@ -15,8 +15,9 @@ RATE = 16000
 # if the piece is longer than SHORTEST_CUT.
 SPARSE = 3
 SHORTEST_CUT = 4 * RATE
-# One word four times or more in a row.
-REPEATED = re.compile(r"\b(\w+)(?:\W+\1\b){3}", re.IGNORECASE)
+# A whole reading that is one word, 8 times or more. People repeat a word a few
+# times, so anything less, or with another word in it, is kept.
+ONE_WORD = re.compile(r"\W*\b(\w+)(?:\W+\1\b){7,}\W*", re.IGNORECASE)
 # Below the 25 s window of the engine.
 MAX_PIECE = 24 * RATE
 # Speech this close together is one piece, while it fits.
@@ -85,14 +86,12 @@ def listen(start, end, text, read, hear):
         for first, last in ((start, middle), (middle, end)):
             again = hear(read(first, last - first))
             # A part of a piece can make the model say one word over and over.
-            if REPEATED.search(again):
+            if ONE_WORD.fullmatch(again):
                 again = ""
             got, gone = listen(first, last, again, read, hear)
             found += got
             lost += gone
-        said = " ".join(t for _, _, t in found)
-        # The halves can also repeat a word between them.
-        if len(said) > len(text) and not REPEATED.search(said):
+        if len(" ".join(t for _, _, t in found)) > len(text):
             return found, lost
     return reading(start, end, text)
 
