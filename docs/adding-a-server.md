@@ -28,6 +28,6 @@ A server is one directory (`whisper/` is the model to copy): `Dockerfile`,
 7. **Wire it up**: a job in `ci.yaml` with its paths, a release tag pattern
    `<name>/v*`, `scripts/lint.sh`, `renovate.json`, the table in the README.
 
-The release gate (`scripts/release-gate.sh`, NVIDIA's files) and the release
-workflow are written for whisper so far; `layout/` checks its licence texts in
-its smoke test and has no release workflow yet.
+The release gate (`scripts/release-gate.sh`, NVIDIA's files) and
+`release.yaml` are written for whisper; `layout/` checks its licence texts in
+its smoke test and is released by `release-layout.yaml`.

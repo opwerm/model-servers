@@ -58,6 +58,18 @@ helm install layout oci://ghcr.io/opwerm/charts/layout-server --version <version
 Not released yet. Start from
 [`chart/examples/one-client.yaml`](chart/examples/one-client.yaml).
 
+## Release
+
+Not released yet. A tag `layout/v<version>-r<n>` on a commit of `master`, with
+`<version>` as in [`VERSION`](VERSION), starts
+[`release-layout.yaml`](../.github/workflows/release-layout.yaml):
+`git tag layout/v0.1.0-r1 && git push origin layout/v0.1.0-r1`. It builds and
+tests the image on an amd64 and an arm64 runner, and publishes one image for
+both, the chart, the SBOMs, the source of glibc, the build recipe and
+`SHA256SUMS`, with attestations; how to check them is in the
+[README](../README.md#releases) of the repository. Image tags never change; a
+rebuild is `-r<n+1>`, and a change of the server raises `VERSION`.
+
 ## Privacy and limits
 
 - **No login.** Anyone who can connect can use it, so the chart's network policy

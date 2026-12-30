@@ -30,6 +30,11 @@ gh attestation verify <file> --repo opwerm/model-servers
 sha256sum -c SHA256SUMS
 ```
 
+layout-server (not released yet) is released the same way by a tag
+`layout/v<version>-r<n>`, where `<version>` is in
+[`layout/VERSION`](layout/VERSION); one image tag holds amd64 and arm64. The
+same lines check it, with `oci://ghcr.io/opwerm/layout-server:v<version>-r<n>`.
+
 ## Working on it
 
 `just lint` (or `sh scripts/lint.sh`) runs every check that needs no build. The
