@@ -39,6 +39,9 @@ RETRY_AFTER = "5"
 # client that gave up is not refused while the server is still stopping.
 PLACE_WAIT = 3
 WATCH_SECONDS = 0.1
+# Second readings stop this long before the work time is over (a tenth of the
+# time at most), so that the answer still goes out.
+ANSWER_RESERVE = 10
 TMP_PREFIX = "gigaam-"
 BYTES_PER_SAMPLE = 4  # f32le
 
@@ -101,6 +104,21 @@ def container(head):
     raise Refused(415, "audio")
 
 
+def flac_cut_short(source, samples):
+    """True when more than one block of the sound that the FLAC file says it
+    holds is not among the `samples` decoded."""
+    with open(source, "rb") as f:
+        head = f.read(26)
+    # STREAMINFO comes first: the largest block at byte 10; from byte 18 the
+    # rate in 20 bits, then 8 bits of other things, then the total in 36.
+    block, packed = int.from_bytes(head[10:12]), int.from_bytes(head[18:26])
+    rate, total = packed >> 44, packed & ((1 << 36) - 1)
+    if not rate:
+        return False
+    # A total of 0, for "not known", is never more than what was decoded.
+    return (total - block) * pieces.RATE // rate > samples + 1
+
+
 def decode(ffmpeg, source, target, max_seconds, timeout):
     """The sound of `source` as mono 16 kHz f32le in `target`. Returns the
     number of samples."""
@@ -109,12 +127,11 @@ def decode(ffmpeg, source, target, max_seconds, timeout):
     # -t before -i limits what is read; one second more shows that it was longer.
     command = [ffmpeg, "-nostdin", "-y", "-v", "quiet", "-max_alloc", str(1 << 28),
                "-protocol_whitelist", "file", "-t", str(max_seconds + 1), "-f", reader]
-    # A file of these that is cut or damaged is refused, not read in part. Not
-    # MP3: a cut one is not noticed, and glued ones would be refused.
-    if reader in ("mov", "flac", "wav"):
-        command.append("-xerror")
     if reader == "mov":
-        command += ["-enable_drefs", "0"]  # no data from other files
+        # A cut or damaged MP4 is refused, not read in part. Not so the others:
+        # honest WAV and MP3 files would be refused with it. A cut FLAC is
+        # found below.
+        command += ["-xerror", "-enable_drefs", "0"]  # no data from other files
     command += ["-i", str(source), "-map", "0:a:0", "-vn", "-ac", "1", "-ar", str(pieces.RATE),
                 "-c:a", "pcm_f32le", "-f", "f32le",
                 # -t goes by the times in the file, which can all be wrong: the
@@ -133,6 +150,8 @@ def decode(ffmpeg, source, target, max_seconds, timeout):
         raise Refused(400, "audio")
     if samples > max_seconds * pieces.RATE:
         raise Refused(413, "too_long")
+    if reader == "flac" and flac_cut_short(source, samples):
+        raise Refused(400, "audio")
     with open(target, "rb") as f:
         while block := f.read(1 << 20):
             # The highest byte of each number: these two are NaN, infinity
@@ -141,6 +160,10 @@ def decode(ffmpeg, source, target, max_seconds, timeout):
             if b"\x7f" in top or b"\xff" in top:
                 raise Refused(400, "audio")
     return samples
+
+
+class Late(Exception):
+    """The time for a reading is over."""
 
 
 class Engine:
@@ -188,35 +211,54 @@ class Engine:
         # A language the model was not trained on is not passed: it then
         # works without one, as with "auto".
         language = language if language in self.languages else None
+        began = time.monotonic()
         with open(pcm, "rb") as f:
             def read(start, count):
                 f.seek(start * BYTES_PER_SAMPLE)
                 return f.read(count * BYTES_PER_SAMPLE)
 
-            def hear(samples):
-                if time.monotonic() >= deadline:
-                    raise Refused(408, "timeout")
+            def hear(samples, until):
+                if time.monotonic() >= until:
+                    raise Late
                 if gone():
                     raise ConnectionError
                 try:
-                    with self.watched(deadline, gone):
+                    with self.watched(until, gone):
                         return self.session.run(samples, language=language).text.strip()
                 except Exception:
-                    if time.monotonic() >= deadline:
-                        raise Refused(408, "timeout") from None
+                    if time.monotonic() >= until:
+                        raise Late from None
                     if gone():
                         raise ConnectionError from None
                     raise
 
-            found, unread = [], []
-            for start, end in pieces.pack(pieces.speech(total, read, self.detect)):
-                got, lost = pieces.listen(start, end, read, hear)
-                found += [(s / pieces.RATE, e / pieces.RATE, t) for s, e, t in got]
-                for s, e in lost:
-                    s, e = s / pieces.RATE, e / pieces.RATE
-                    if unread and unread[-1][1] == s:
-                        s = unread.pop()[0]
-                    unread.append((s, e))
+            # Every piece once first: the whole recording comes before the
+            # second readings.
+            first = []
+            try:
+                for start, end in pieces.pack(pieces.speech(total, read, self.detect)):
+                    first.append((start, end, hear(read(start, end - start), deadline)))
+            except Late:
+                raise Refused(408, "timeout") from None
+            read_as = [pieces.reading(*piece) for piece in first]
+            # Then the thin ones again, the emptiest first, while there is
+            # time. One that is not finished keeps its first reading.
+            until = deadline - min(ANSWER_RESERVE, (deadline - began) / 10)
+            thin = [i for i, piece in enumerate(first) if pieces.thin(*piece)]
+            for i in sorted(thin, key=lambda i: len(first[i][2]) / (first[i][1] - first[i][0])):
+                try:
+                    read_as[i] = pieces.listen(*first[i], read, lambda samples: hear(samples, until))
+                except Late:
+                    break
+
+        found, unread = [], []
+        for got, lost in read_as:
+            found += [(s / pieces.RATE, e / pieces.RATE, t) for s, e, t in got]
+            for s, e in lost:
+                s, e = s / pieces.RATE, e / pieces.RATE
+                if unread and unread[-1][1] == s:
+                    s = unread.pop()[0]
+                unread.append((s, e))
         return found, unread
 
 

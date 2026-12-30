@@ -13,7 +13,8 @@ with the code.
 | longest piece | 24 s | the engine encodes at most 25 s in one window (`k_safe_audio_ms` in `src/arch/gigaam/model.cpp`); above that it would use overlapping windows of its own |
 | stretches joined | when at most 1 s apart and together at most 24 s | set here, not tuned |
 | detector's block | 600 s, the last 30 s looked at again | bounds the memory of a long recording |
-| read again in parts | a piece longer than 4 s with fewer than 3 characters for each second; cut at the quietest 100 ms of its middle third | set here; speech has far more characters; see below |
+| read again in parts | a piece longer than 4 s with fewer than 3 characters for each second; cut at the quietest 100 ms of its middle third; a reading of parts with one word four times in a row is dropped | set here; speech has far more characters; see below |
+| order of the readings | every piece once, then the thin ones, the emptiest first; these stop 10 s (a tenth of the time, if less) before `--max-work-seconds` | set here |
 | decoder | FFmpeg 8.1.4, one protocol (`file`), no lists, the reader chosen by the first bytes | as whisper-server's, plus MP4 and WebM |
 
 `--threads` (4) sets how much of the processor is used; it is part of `build`.
@@ -42,6 +43,32 @@ words of the text found in the answer:
 | 549 s | 1414 of 1826 (77.4 %), 96 s | 1788 of 1826 (97.9 %), 122 s |
 | 283 s (the smoke test's) | 707 of 937 (75.5 %), 47 s | 917 of 937 (97.9 %), 54 s |
 
+### Read speech of people
+
+2026-12-30, the same machine (busy with other work, so the times are rough),
+4 processors: [FLEURS](https://huggingface.co/datasets/google/fleurs) by Google,
+licence CC BY 4.0, revision `70bb2e84b976b7e960aa89f1c648e09c59f894dd`, the dev
+split, one clip for each sentence, in the order of its table, joined until the
+recording without pauses reaches 300 s. "As read" keeps the clips whole; "pauses
+cut" takes out every stretch of 100 ms or more that is 35 dB under the loud
+parts of its clip, but for 30 ms at each side. Words: letters only, lower case,
+"ё" as "е", in the order of the text. The recordings are not kept here.
+
+| recording | without the guard | with it |
+|---|---|---|
+| English, as read, 337 s | 548 of 728 (75.3 %), 26 s unread, 49 s | 600 (82.4 %), 0 s unread, 47 s |
+| English, pauses cut, 314 s | 564 of 728 (77.5 %), 9 s unread, 41 s | 585 (80.4 %), 0 s unread, 46 s |
+| German, as read, 356 s | 557 of 588 (94.7 %), 39 s | 557 (94.7 %), 38 s |
+| German, pauses cut, 305 s | 559 of 588 (95.1 %), 38 s | 559 (95.1 %), 46 s |
+| Russian, as read, 368 s | 576 of 597 (96.5 %), 45 s | 576 (96.5 %), 48 s |
+| Russian, pauses cut, 306 s | 520 of 597 (87.1 %), 47 s | 520 (87.1 %), 45 s |
+
+So it happens with people too (the English recording as read had 26 s with no
+text), and the guard brings part of it back. It acts only on a piece that reads
+thin: words that a piece of usual length leaves out are not seen. The Russian
+loss with the pauses cut is of that kind, or the cutting itself harmed the
+sound; this was not told apart.
+
 ## Measured, on one machine only
 
 2026-12-30, AMD Ryzen 9 9955HX (amd64), the container limited to 4 processors,
@@ -55,8 +82,11 @@ any other processor.**
 | 1200 s recording | 130 to 150 s in two runs (8 to 9 times faster than the recording) |
 | resident memory, largest | 970 MiB (the model's pages among them), the same order for 120 s and 1200 s |
 
-At that speed two hours, the longest recording by default, take about a quarter
-of an hour; a slower processor takes longer, up to `--max-work-seconds`.
+At that speed the first reading of two hours, the longest recording by default,
+takes about a quarter of an hour. Speech that needs second readings (see above)
+can need 3 to 4 times as much; they use what is left of `--max-work-seconds`, so
+in the worst case the answer comes after 30 minutes, with what was not reached
+in `unread` or left thin. A slower processor reaches less.
 
 The chart asks for 1.5 GiB and allows 2 GiB: the memory above, a request of up
 to 32 MiB held while it is read, and room to spare.
