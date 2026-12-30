@@ -46,6 +46,12 @@ ARG LLAMA_SWAP_SHA256=ed4c1702f53990f57896dbbee9df58a8fc7ecd8a945a55461ed4bbb4f6
 ARG LLAMA_CPP_BUILD=13681
 ARG LLAMA_CPP_COMMIT=1d113fe07aaf9ab8cd2348b386df10c6df711374
 
+# llama.cpp includes nvml.h, which whisper's toolchain does not have. Only this
+# header is taken from the package: llama-server looks for the library itself
+# when it starts, and works without it.
+ARG NVML_DEB=cuda-nvml-dev-13-2_13.2.82-1_arm64.deb
+ARG NVML_SHA256=e68870d7ad38b35fccdc2bf9970f17c56361f203286535cec65ed3313a1243ad
+
 FROM ${BASE_IMAGE} AS fetch
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN apt-get -o Acquire::Retries=5 update \
@@ -130,13 +136,23 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 ARG JOBS
 ARG LLAMA_CPP_BUILD
 ARG LLAMA_CPP_COMMIT
+ARG CUDA_REPO
+ARG NVML_DEB
+ARG NVML_SHA256
+RUN curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 -o /tmp/nvml.deb "${CUDA_REPO}/${NVML_DEB}" \
+ && echo "${NVML_SHA256}  /tmp/nvml.deb" | sha256sum -c - \
+ && dpkg-deb -x /tmp/nvml.deb /tmp/nvml \
+ && mkdir -p /opt/nvml \
+ && find /tmp/nvml -type f -name nvml.h -exec cp {} /opt/nvml/ \; \
+ && test -s /opt/nvml/nvml.h \
+ && rm -rf /tmp/nvml /tmp/nvml.deb
 COPY --from=llama-source /src /src
 WORKDIR /src
 RUN cmake -S . -B build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DBUILD_SHARED_LIBS=OFF \
       -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=87-real \
-      -DCMAKE_CUDA_RUNTIME_LIBRARY=Shared \
+      -DCMAKE_CUDA_RUNTIME_LIBRARY=Shared -DCMAKE_CUDA_FLAGS=-I/opt/nvml \
       -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 \
       -DGGML_OPENMP=OFF \
       -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON \
