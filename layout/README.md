@@ -30,7 +30,11 @@ curl --data-binary @page.png -H 'Content-Type: image/png' localhost:8080/v1/layo
   (`left`, `right`, `center`) has one entry fewer than `boxes`.
 - All labels are in the answer, pictures too. The client decides what it does
   not read.
-- `build` changes when an answer can change.
+- `build` changes when an answer can change: with the model, the code, the
+  libraries and the kind of processor. **So the amd64 and the arm64 image of one
+  release have different builds.** The release notes name both, and
+  `GET /health` answers the one that runs. A client that insists on one build,
+  as atoom's `convert/scan-blocks` does, needs servers of one kind of processor.
 
 | status | `{"error": ...}` | when |
 |---|---|---|
@@ -49,18 +53,24 @@ curl --data-binary @page.png -H 'Content-Type: image/png' localhost:8080/v1/layo
 `--model /models/inference.onnx`. Settings of the model and their sources:
 [`SETTINGS.md`](SETTINGS.md).
 
+**Measured** with v0.1.0-r1 on an RK3588 (four A76 cores, `--threads 4`) on
+2026-12-30, 12 public pages of up to 33 million pixels, one at a time: 2.57
+seconds a page on average, 2.98 at most, and at most 1107 MiB of memory. A page
+of 51.9 million pixels took 3.29 seconds. Not measured: thousands of pages in one
+run, and requests at the same time.
+
 ## Install
 
 ```sh
 helm install layout oci://ghcr.io/opwerm/charts/layout-server --version <version> -f my-values.yaml
 ```
 
-Not released yet. Start from
+Start from
 [`chart/examples/one-client.yaml`](chart/examples/one-client.yaml).
 
 ## Release
 
-Not released yet. A tag `layout/v<version>-r<n>` on a commit of `master`, with
+A tag `layout/v<version>-r<n>` on a commit of `master`, with
 `<version>` as in [`VERSION`](VERSION), starts
 [`release-layout.yaml`](../.github/workflows/release-layout.yaml):
 `git tag layout/v0.1.0-r1 && git push origin layout/v0.1.0-r1`. It builds and

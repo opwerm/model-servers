@@ -18,12 +18,13 @@ affinity: {}
 # all of them, so keep --listen.
 args: []
 
-# The server writes nothing, so it has no volume. The limit leaves room for the
-# largest picture it accepts.
+# The server writes nothing, so it has no volume. Measured on an RK3588 on
+# 2026-12-30 with v0.1.0-r1: at most 1107 MiB over 12 pages one after another;
+# 1007 MiB for one page of 51.9 million pixels. Longer runs are not measured.
 resources:
   requests:
     cpu: "1"
-    memory: 768Mi
+    memory: 1200Mi
   limits:
     memory: 2Gi
 
