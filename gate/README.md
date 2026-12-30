@@ -59,21 +59,21 @@ or reach an engine's own API.
 
 A second key, only when a model has `"upstream": true`, may also call
 `/upstream/<model>/` for those models, for what the `/v1` paths do not carry
-(llama-server's own `/embeddings` and `/props`). It is the **whole** API of
-that llama-server, without its slot, property-change and metrics pages, so give
-it only to the caller that needs it. whisper models cannot be marked: their
-server can be told to load any file.
+(llama-server's own `/embeddings`, `/props` and `/tokenize`). It is the
+**whole** API of that llama-server, without its slot, property-change and
+metrics pages, so give it only to the caller that needs it. whisper models
+cannot be marked: their server can be told to load any file.
 
 ## Install
 
 ```sh
 kubectl create secret generic model-gate-key --from-file=api-key=./api-key
-helm install gate ./gate/chart -f my-values.yaml
+helm install gate oci://ghcr.io/opwerm/charts/model-gate --version <version> -f my-values.yaml
 ```
 
 Start from [`chart/examples/jetson-orin.yaml`](chart/examples/jetson-orin.yaml).
-There is no released chart or image yet. The chart runs one replica: the memory
-limit of the settings holds only for one gate on one GPU.
+The chart runs one replica: the memory limit of the settings holds only for one
+gate on one GPU.
 
 Memory of a Jetson is shared by the processor and the GPU. The gate does not
 measure what a model needs: it trusts the numbers in the settings. A board that
