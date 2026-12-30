@@ -69,6 +69,12 @@ thin: words that a piece of usual length leaves out are not seen. The Russian
 loss with the pauses cut is of that kind, or the cutting itself harmed the
 sound; this was not told apart.
 
+Joining less was measured too (17 016 words of read speech: FLEURS, CC BY 4.0,
+in five languages; speakers of VoxPopuli, CC0, and MLS, CC BY 4.0): joining
+only up to 8 s gave +0.19 % of words right minus words added (+0.17 % with the
+loudness of each piece levelled) and was worse for single speakers, so it stays
+as it is.
+
 ## Measured, on one machine only
 
 2026-12-30, AMD Ryzen 9 9955HX (amd64), the container limited to 4 processors,

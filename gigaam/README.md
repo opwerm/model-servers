@@ -144,6 +144,9 @@ and `SHA256SUMS`, with attestations; how to check them is in the
   request is closed, so idle connections do not keep `/health` from answering.
 - The text is a model's: it can hold words that were not said, above all in
   noise that sounds like speech.
+- A sentence can be lost without a mark in `unread`: in two hours of read
+  speech 4.5 % of the words were missing from the answers, 22 % in the worst
+  recording (one English speaker), and `unread` covered 10 seconds.
 - A client that closes its connection stops the recognition. Decoding and
   voice detection are not interrupted: the work ends when they are done.
 
