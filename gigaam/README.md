@@ -101,7 +101,7 @@ The other settings and where they come from: [`SETTINGS.md`](SETTINGS.md).
 helm install speech oci://ghcr.io/opwerm/charts/gigaam-server --version <version> -f my-values.yaml
 ```
 
-Not released yet. Start from
+Start from
 [`chart/examples/one-client.yaml`](chart/examples/one-client.yaml). The chart
 gives `/tmp` a volume of 1 GiB: a recording of two hours is about 460 MB while
 it is worked on.
@@ -119,7 +119,7 @@ give the driver a `--wall` that fits (its default is 15 minutes; see
 
 ## Release
 
-Not released yet. A tag `gigaam/v<version>-r<n>` on a commit of `master`, with
+A tag `gigaam/v<version>-r<n>` on a commit of `master`, with
 `<version>` as in [`VERSION`](VERSION), starts
 [`release-gigaam.yaml`](../.github/workflows/release-gigaam.yaml): it builds and
 tests the image on an amd64 and an arm64 runner, and publishes one image for
