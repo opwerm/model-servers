@@ -61,4 +61,30 @@ helm template t "$chart" -f "$chart/examples/one-client.yaml" >"$out/layout-clie
 hasnot layout-client "ingress: []"
 has layout-client "app: my-client"
 
+# gate
+chart=gate/chart
+common model-gate "$chart" gate gate-digest
+helm lint --strict "$chart" -f "$chart/examples/jetson-orin.yaml"
+helm template t "$chart" -f "$chart/examples/jetson-orin.yaml" >"$out/gate-orin.yaml"
+has gate "type: Recreate"
+has gate "replicas: 1"
+has gate "terminationGracePeriodSeconds: 60"
+has gate '"api_key_file": "/etc/gate-keys/api-key"'
+hasnot gate "upstream_key_file"
+hasnot gate "path: upstream-key"
+has gate "emptyDir: {}"
+has gate "sizeLimit: 256Mi"
+hasnot gate "runtimeClassName"
+hasnot gate "supplementalGroups"
+hasnot gate-orin "ingress: []"
+has gate-orin '"upstream_key_file": "/etc/gate-keys/upstream-key"'
+has gate-orin "path: upstream-key"
+has gate-orin "claimName: my-models"
+has gate-orin "mountPath: /models"
+has gate-orin "runtimeClassName: nvidia"
+has gate-orin "app: my-client"
+helm template t "$chart" --set podSecurityContext.runAsUser=0 >"$out/gate-override.yaml"
+has gate-override "runAsUser: 65532"
+hasnot gate-override "runAsUser: 0"
+
 echo "test-chart: passed"

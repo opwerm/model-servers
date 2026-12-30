@@ -1,0 +1,71 @@
+image:
+  repository: ghcr.io/opwerm/model-gate
+  # Empty: the chart's appVersion.
+  tag: ""
+  # sha256:...
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The runtime class that gives a container the GPU, usually "nvidia". Empty:
+# the node's default runtime.
+runtimeClassName: ""
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Without NVIDIA_VISIBLE_DEVICES the nvidia runtime gives no GPU. The image sets
+# it to "all"; change it here if your node shares the GPU in another way.
+env: {}
+
+# The gate runs as 65532:65532. These groups are added to it, and nothing else
+# of the pod's securityContext can be changed. On JetPack /dev/nvmap belongs to
+# root:video with mode 0440: set [<gid>], from `stat -c %g /dev/nvmap` on the
+# node (26 on JetPack 7.2; it can differ).
+podSecurityContext:
+  supplementalGroups: []
+
+# The gate's settings, written as settings.json. See gate/SETTINGS.md for every
+# field. Which models run is the host's choice: there is no default, and the gate
+# does not start without them. The chart sets api_key_file and
+# upstream_key_file itself.
+settings:
+  listen: "0.0.0.0:8080"
+
+# The volume with the model files, mounted read-only at /models: any volume
+# source, for example
+#   persistentVolumeClaim: {claimName: my-models}
+#   hostPath: {path: /srv/models, type: Directory}
+# Empty: an empty directory, with which no model can be named.
+modelsVolume: {}
+
+# The key that callers send, from a Secret that you make. upstreamKey names a
+# second key of the same Secret, for /upstream of the models with
+# "upstream": true; empty: none.
+apiKey:
+  existingSecret: model-gate-key
+  key: api-key
+  upstreamKey: ""
+
+# Longer than llama-swap's 30 seconds for the running requests at shutdown (it
+# gives up at 35). A model that is loading does not add to that.
+terminationGracePeriodSeconds: 60
+
+# Not measured. The GPU of a Jetson shares the node's memory: set what the
+# largest set of your models needs, after you measured it.
+resources: {}
+
+# /tmp holds uploads too large to keep in memory and what whisper-server writes,
+# and is the only place the gate can write. Not measured.
+tmpSizeLimit: 256Mi
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The network policy is closed: with no peers here, nothing can connect. Each
+# entry is a NetworkPolicy peer, for example
+#   - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}
+#     podSelector: {matchLabels: {app: my-client}}
+networkPolicy:
+  ingressFrom: []

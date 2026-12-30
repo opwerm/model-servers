@@ -33,6 +33,7 @@ jobs:
     outputs:
       build: ${{ steps.diff.outputs.build }}
       layout: ${{ steps.diff.outputs.layout }}
+      gate: ${{ steps.diff.outputs.gate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,8 +44,9 @@ jobs:
         run: |
           build=false
           layout=false
+          gate=false
           case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch) build=true layout=true ;;
+            workflow_dispatch) build=true layout=true gate=true ;;
             pull_request)
               # The server's directory and what its build reads from the root.
               files=$(git diff --no-renames --name-only HEAD^1 HEAD)
@@ -54,10 +56,14 @@ jobs:
               if grep -qE '^(layout/|\.dockerignore$|LICENSE$)' <<<"$files"; then
                 layout=true
               fi
+              if grep -qE '^(gate/|whisper/cuda/|\.dockerignore$|LICENSE$|scripts/(check-libs|release-gate)\.sh$)' <<<"$files"; then
+                gate=true
+              fi
               ;;
           esac
           echo "build=$build" | tee -a "$GITHUB_OUTPUT"
           echo "layout=$layout" | tee -a "$GITHUB_OUTPUT"
+          echo "gate=$gate" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: changes
@@ -92,10 +98,41 @@ jobs:
         run: |
           docker buildx build --progress plain -f layout/Dockerfile --target smoke --output type=cacheonly .
 
+  # The start program, and llama-swap with a stand-in engine: no GPU, no model.
+  gate-test:
+    needs: changes
+    if: needs.changes.outputs.gate == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: gate/start/go.mod
+          cache: false
+      - run: sh gate/test/run.sh
+
+  gate:
+    needs: changes
+    if: needs.changes.outputs.gate == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build, release gate and checks of the image
+        run: |
+          docker buildx build --progress plain --build-arg JOBS=4 \
+            -f gate/Dockerfile --target smoke --output type=cacheonly .
+
   # The required status of the branch. A build may be skipped only when
   # `changes` said that it is not needed.
   check:
-    needs: [lint, changes, build, layout]
+    needs: [lint, changes, build, layout, gate-test, gate]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -108,11 +145,15 @@ jobs:
           BUILD: ${{ needs.build.result }}
           LAYOUT_NEEDED: ${{ needs.changes.outputs.layout }}
           LAYOUT: ${{ needs.layout.result }}
+          GATE_NEEDED: ${{ needs.changes.outputs.gate }}
+          GATE_TEST: ${{ needs.gate-test.result }}
+          GATE: ${{ needs.gate.result }}
         run: |
           echo "lint=$LINT changes=$CHANGES needed=$NEEDED build=$BUILD layout-needed=$LAYOUT_NEEDED layout=$LAYOUT"
+          echo "gate-needed=$GATE_NEEDED gate-test=$GATE_TEST gate=$GATE"
           [ "$LINT" = success ]
           [ "$CHANGES" = success ]
-          for job in "$NEEDED:$BUILD" "$LAYOUT_NEEDED:$LAYOUT"; do
+          for job in "$NEEDED:$BUILD" "$LAYOUT_NEEDED:$LAYOUT" "$GATE_NEEDED:$GATE_TEST" "$GATE_NEEDED:$GATE"; do
             case "$job" in
               true:success | false:skipped) ;;
               *) exit 1 ;;

@@ -15,6 +15,16 @@ smoke:
     docker buildx build --platform linux/arm64 -f whisper/Dockerfile --target smoke \
         --build-arg JOBS={{jobs}} --output type=cacheonly --progress plain .
 
+# gate: the start program and llama-swap with a stand-in engine. No GPU, no
+# model. Needs Go; downloads llama-swap.
+test-gate:
+    sh gate/test/run.sh
+
+# gate: the image, the release gate and its checks. Nothing is kept.
+smoke-gate:
+    docker buildx build --platform linux/arm64 -f gate/Dockerfile --target smoke \
+        --build-arg JOBS={{jobs}} --output type=cacheonly --progress plain .
+
 # layout: the image, its tests and the server on a drawn page, for this machine.
 smoke-layout:
     docker buildx build -f layout/Dockerfile --target smoke --output type=cacheonly --progress plain .

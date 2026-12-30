@@ -17,9 +17,11 @@ kubeconform=ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc
 
 run() { docker run --rm -v "$PWD:/src:ro" -w /src "$@"; }
 
-echo "== hadolint";   run "$hadolint" hadolint whisper/Dockerfile layout/Dockerfile
+echo "== hadolint";   run "$hadolint" hadolint whisper/Dockerfile layout/Dockerfile gate/Dockerfile
 echo "== actionlint"; run "$actionlint" -color
-echo "== shellcheck"; run "$shellcheck" scripts/*.sh whisper/smoke.sh whisper/no-gpu-test.sh layout/smoke.sh
+echo "== shellcheck"; run "$shellcheck" scripts/*.sh whisper/smoke.sh whisper/no-gpu-test.sh layout/smoke.sh \
+	gate/smoke.sh gate/test/run.sh
+echo "== gate copies"; sh scripts/test-gate-copies.sh
 echo "== release gate"; bash scripts/test-release-gate.sh
 
 echo "== chart"
