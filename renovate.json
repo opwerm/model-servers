@@ -28,6 +28,12 @@
       ]
     },
     {
+      "matchDepNames": ["mostlygeek/llama-swap"],
+      "prBodyNotes": [
+        "Update both SHA-256 (gate/Dockerfile and gate/test/run.sh) from the release's checksum file, then run gate/test/run.sh. A failing test b2 means the scheduler changed: see gate/SETTINGS.md."
+      ]
+    },
+    {
       "matchDepNames": ["ggml-org/whisper.cpp", "FFmpeg/FFmpeg"],
       "prBodyNotes": [
         "Update the commit (whisper.cpp) or the SHA-256 (FFmpeg, after checking its signature) too. Then update the licence texts and measure again."

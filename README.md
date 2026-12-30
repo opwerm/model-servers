@@ -7,12 +7,14 @@ Helm chart.
 |---|---|---|---|
 | [`whisper/`](whisper/README.md) | speech to text (whisper.cpp) with CUDA, for a Jetson Orin | `ghcr.io/opwerm/whisper-server` | `oci://ghcr.io/opwerm/charts/whisper-server` |
 | [`layout/`](layout/README.md) | the blocks of a scanned page and their reading order (PP-DocLayoutV4), on the processor, amd64 and arm64; not released yet | `ghcr.io/opwerm/layout-server` | `oci://ghcr.io/opwerm/charts/layout-server` |
+| [`gate/`](gate/README.md) | several models that share one GPU (llama-swap, llama.cpp, whisper.cpp), for a Jetson Orin; not released yet | `ghcr.io/opwerm/model-gate` | `oci://ghcr.io/opwerm/charts/model-gate` |
 
 **Licences.** The files of this repository are MIT, except those a server's
 `LICENSES/` names otherwise. The images are not: they hold
-programs and models under their own licences, and **the whisper-server image
-holds NVIDIA libraries that are not open source**
-([`whisper/LICENSES/NVIDIA.md`](whisper/LICENSES/NVIDIA.md)). This project is not
+programs and models under their own licences, and **the whisper-server and
+model-gate images hold NVIDIA libraries that are not open source**
+([`whisper/LICENSES/NVIDIA.md`](whisper/LICENSES/NVIDIA.md),
+[`gate/LICENSES/NVIDIA.md`](gate/LICENSES/NVIDIA.md)). This project is not
 affiliated with or endorsed by NVIDIA, OpenAI or the projects it builds.
 
 ## Releases

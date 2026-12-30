@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "model-gate.fullname" . }}
+  labels:
+    {{- include "model-gate.labels" . | nindent 4 }}
+spec:
+  # One gate for one GPU: the memory limit of the settings holds only for one.
+  replicas: 1
+  # The old pod goes before the new one comes.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "model-gate.selector" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # The settings are read at start only.
+        checksum/settings: {{ include "model-gate.settings" . | sha256sum }}
+      labels:
+        {{- include "model-gate.labels" . | nindent 8 }}
+    spec:
+      {{- with .Values.runtimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+        {{- with .Values.podSecurityContext.supplementalGroups }}
+        supplementalGroups:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      containers:
+        - name: model-gate
+          image: {{ include "model-gate.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.env }}
+          env:
+            {{- range $name, $value := . }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          # /health needs no key, starts no model and does not wait for one.
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: settings
+              mountPath: /etc/gate
+              readOnly: true
+            - name: keys
+              mountPath: /etc/gate-keys
+              readOnly: true
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: settings
+          configMap:
+            name: {{ include "model-gate.fullname" . }}
+        - name: keys
+          secret:
+            secretName: {{ .Values.apiKey.existingSecret }}
+            # 0444: the files belong to root, and the gate is another user.
+            defaultMode: 0444
+            items:
+              - key: {{ .Values.apiKey.key }}
+                path: api-key
+              {{- with .Values.apiKey.upstreamKey }}
+              - key: {{ . }}
+                path: upstream-key
+              {{- end }}
+        - name: models
+          {{- with .Values.modelsVolume }}
+          {{- toYaml . | nindent 10 }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSizeLimit }}

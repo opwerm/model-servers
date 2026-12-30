@@ -1,0 +1,202 @@
+// gate-start is the entrypoint of the model-gate image. It checks the host's
+// settings, writes llama-swap's configuration from them and becomes llama-swap.
+// What the host cannot set is fixed here.
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
+
+type programs struct {
+	llamaSwap, llamaServer, whisperServer string
+	startPort                             int
+}
+
+func main() {
+	var p programs
+	// The flags are for the tests; the image uses the defaults.
+	settings := flag.String("settings", "/etc/gate/settings.json", "the settings file")
+	dir := flag.String("dir", "/tmp/gate", "where the llama-swap configuration is written")
+	flag.StringVar(&p.llamaSwap, "llama-swap", "/usr/local/bin/llama-swap", "llama-swap")
+	flag.StringVar(&p.llamaServer, "llama-server", "/opt/llama/llama-server", "llama-server")
+	flag.StringVar(&p.whisperServer, "whisper-server", "/opt/whisper/whisper-server", "whisper-server")
+	flag.IntVar(&p.startPort, "start-port", 5800, "the first loopback port of the engines")
+	flag.Parse()
+
+	argv, err := prepare(*settings, *dir, p)
+	if err == nil {
+		err = syscall.Exec(argv[0], argv, environment(os.Environ(), *dir))
+		err = fmt.Errorf("llama-swap: %w", err)
+	}
+	fmt.Fprintln(os.Stderr, "gate-start:", err)
+	os.Exit(2)
+}
+
+// environment drops what would change an engine behind the settings' back:
+// llama-server takes every flag from LLAMA_ARG_* too.
+func environment(env []string, dir string) []string {
+	var out []string
+	for _, v := range env {
+		if strings.HasPrefix(v, "LLAMA_") || strings.HasPrefix(v, "GGML_") || strings.HasPrefix(v, "WHISPER_") {
+			continue
+		}
+		out = append(out, v)
+	}
+	// The image's user has no home directory to cache in.
+	return append(out, "LLAMA_CACHE="+filepath.Join(dir, "cache"))
+}
+
+// prepare checks everything and writes the two files; it returns the command.
+func prepare(settingsPath, dir string, p programs) ([]string, error) {
+	s, err := readSettings(settingsPath)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range s.Models {
+		bin := p.llamaServer
+		if m.Engine == engineWhisper {
+			bin = p.whisperServer
+		}
+		if _, err := os.Stat(bin); err != nil {
+			return nil, fmt.Errorf("model %s: the program of engine %s is missing", m.Name, m.Engine)
+		}
+	}
+	key, err := readKey("api_key_file", s.APIKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	upstreamKey := ""
+	if s.UpstreamKeyFile != "" {
+		if upstreamKey, err = readKey("upstream_key_file", s.UpstreamKeyFile); err != nil {
+			return nil, err
+		}
+		if upstreamKey == key {
+			return nil, errors.New("upstream_key_file: holds the same key as api_key_file")
+		}
+	}
+	if dir, err = filepath.Abs(dir); err != nil {
+		return nil, errors.New("the output directory cannot be used")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("output directory: %w", pathless(err))
+	}
+	keysPath, confPath := filepath.Join(dir, "keys.yaml"), filepath.Join(dir, "config.yaml")
+	if err := writeJSON(keysPath, keysFile(s, key, upstreamKey)); err != nil {
+		return nil, err
+	}
+	if err := writeJSON(confPath, config(s, p, keysPath)); err != nil {
+		return nil, err
+	}
+	return []string{p.llamaSwap, "-config", confPath, "-listen", s.Listen}, nil
+}
+
+// JSON is YAML, which is what llama-swap reads.
+func writeJSON(path string, v any) error {
+	raw, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	// A restarted container finds the old files; do not inherit their mode.
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("output directory: %w", pathless(err))
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		return fmt.Errorf("output directory: %w", pathless(err))
+	}
+	return nil
+}
+
+// keysFile is llama-swap's authFile. A plain apiKeys key may also unload
+// models and read logs and requests, so no key is given that way, and no key
+// gets the "operator" grant.
+func keysFile(s Settings, key, upstreamKey string) any {
+	entry := func(name, key string, grants []any) map[string]any {
+		sum := sha256.Sum256([]byte(key)) // the written file holds no key
+		return map[string]any{"name": name, "key": "sha256:" + hex.EncodeToString(sum[:]), "grants": grants}
+	}
+	keys := []any{entry("callers", key, []any{"inference", map[string]any{"model": "**"}})}
+	if upstreamKey != "" {
+		// llama-swap's "upstream" grant is not per model, but a key's model
+		// grants are: so this second key names the models it may reach.
+		grants := []any{"inference", "upstream"}
+		for _, m := range s.Models {
+			if m.Upstream {
+				grants = append(grants, map[string]any{"model": m.Name})
+			}
+		}
+		keys = append(keys, entry("upstream", upstreamKey, grants))
+	}
+	return map[string]any{"keys": keys}
+}
+
+func command(m Model, p programs) string {
+	var args []string
+	switch m.Engine {
+	case engineLlama:
+		args = append(append([]string{p.llamaServer}, m.Args...),
+			// A GPU or nothing: a device that is not a GPU is an error.
+			"--device", "CUDA0", "--n-gpu-layers", "all",
+			// No download, no web page, no look into other requests, and no
+			// memory beyond what was measured.
+			"--offline", "--no-ui", "--no-slots", "--fit", "off", "--cache-ram", "0")
+	case engineWhisper:
+		args = append(append([]string{p.whisperServer}, m.Args...),
+			"--inference-path", "/v1/audio/transcriptions", "--convert", "--tmp-dir", "/tmp")
+	}
+	quoted := make([]string, 0, len(args)+4)
+	for _, a := range args {
+		quoted = append(quoted, "'"+a+"'")
+	}
+	// Loopback only. ${PORT} is llama-swap's, so it stays unquoted.
+	return strings.Join(append(quoted, "--host", "127.0.0.1", "--port", "${PORT}"), " ")
+}
+
+func config(s Settings, p programs, keysPath string) any {
+	models := map[string]any{}
+	for _, m := range s.Models {
+		models[m.Name] = map[string]any{
+			"cmd":   command(m, p),
+			"proxy": "http://127.0.0.1:${PORT}",
+			"ttl":   0, // a model leaves only to make room
+			// Running or waiting; the next one gets 429 with Retry-After.
+			"concurrencyLimit": 2,
+			"sendLoadingState": false,
+		}
+	}
+	sets := map[string]string{}
+	for i, set := range s.Sets {
+		sets[fmt.Sprintf("s%04d", i+1)] = strings.Join(set, " & ")
+	}
+	logs := "proxy,http"
+	if s.LogEngines {
+		logs += ",upstream"
+	}
+	return map[string]any{
+		"captureBuffer":      0, // no request or answer is kept
+		"logRequests":        false,
+		"logToStdout":        logs,
+		"globalTTL":          0,
+		"sendLoadingState":   false, // no text of llama-swap's inside an answer
+		"healthCheckTimeout": s.LoadTimeoutS,
+		"maxRequestBodyMB":   s.MaxRequestMiB,
+		"startPort":          p.startPort,
+		"helpagent":          map[string]any{"disable": true},
+		"performance":        map[string]any{"disabled": true},
+		"auth": []any{map[string]any{"use": "authFile",
+			"settings": map[string]any{"path": keysPath}}},
+		"models": models,
+		"routing": map[string]any{"router": map[string]any{
+			"use":      "matrix",
+			"settings": map[string]any{"matrix": map[string]any{"sets": sets}},
+		}},
+	}
+}

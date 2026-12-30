@@ -1,0 +1,49 @@
+# A Jetson Orin with JetPack 7.2, where the NVIDIA container runtime has the
+# runtime class "nvidia". Every name and every number here is an example: the
+# memory numbers are NOT measured, and you must measure your own.
+runtimeClassName: nvidia
+nodeSelector:
+  kubernetes.io/hostname: my-orin
+# The group of /dev/nvmap on the node, or the engines get no GPU:
+# `stat -c %g /dev/nvmap`.
+podSecurityContext:
+  supplementalGroups: [26]
+modelsVolume:
+  persistentVolumeClaim:
+    claimName: my-models
+apiKey:
+  existingSecret: model-gate-key
+  key: api-key
+  upstreamKey: upstream-key
+settings:
+  listen: "0.0.0.0:8080"
+  usable_mib: 6000
+  models:
+    - name: big-chat
+      engine: llama
+      args: ["--model", "/models/big-chat.gguf"]
+      memory_mib: 5000
+      memory_source: "example, not measured"
+    - name: small-embed
+      engine: llama
+      args: ["--model", "/models/small-embed.gguf", "--embeddings"]
+      memory_mib: 500
+      memory_source: "example, not measured"
+      upstream: true
+    - name: speech
+      engine: whisper
+      args: ["--model", "/models/speech.bin"]
+      memory_mib: 1500
+      memory_source: "example, not measured"
+  # Models of one set may be there at the same time.
+  sets:
+    - [big-chat, small-embed]
+    - [small-embed, speech]
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: apps
+      podSelector:
+        matchLabels:
+          app: my-client

@@ -1,6 +1,8 @@
 *
 !whisper
 !layout
+!gate
+gate/test
 !scripts
 !LICENSE
 !.dockerignore
