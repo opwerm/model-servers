@@ -168,6 +168,12 @@ class Decode(unittest.TestCase):
             self.assertGreater(self.decode(data[start:]), RATE, start)
         self.assertGreater(self.decode((AUDIO / "cover.mp3").read_bytes()), 2 * RATE)
 
+    def test_glued_and_padded_mp3_are_read_whole(self):
+        one = (AUDIO / "en.mp3").read_bytes()
+        both = one + (AUDIO / "ru.mp3").read_bytes()
+        for data in (both, both + bytes(1000), both + b"not audio " * 50):
+            self.assertGreater(self.decode(data), 1.5 * self.decode(one))
+
     def test_numbers_that_are_no_sound(self):
         for value in (float("nan"), float("inf"), -float("inf")):
             data = struct.pack("<f", value) * RATE
