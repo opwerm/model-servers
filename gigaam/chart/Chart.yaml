@@ -1,0 +1,10 @@
+apiVersion: v2
+name: gigaam-server
+description: Speech to text with GigaAM Multilingual v2, on the processor, with an OpenAI-shaped API
+type: application
+# The release sets both from the git tag gigaam/v<version>-r<n>.
+version: 0.0.0
+appVersion: dev
+home: https://github.com/opwerm/model-servers
+sources:
+  - https://github.com/opwerm/model-servers

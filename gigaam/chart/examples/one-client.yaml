@@ -1,0 +1,9 @@
+# One client may connect. Change the names to yours.
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: apps
+      podSelector:
+        matchLabels:
+          app: my-client

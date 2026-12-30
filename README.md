@@ -8,6 +8,7 @@ Helm chart.
 | [`whisper/`](whisper/README.md) | speech to text (whisper.cpp) with CUDA, for a Jetson Orin | `ghcr.io/opwerm/whisper-server` | `oci://ghcr.io/opwerm/charts/whisper-server` |
 | [`layout/`](layout/README.md) | the blocks of a scanned page and their reading order (PP-DocLayoutV4), on the processor, amd64 and arm64 | `ghcr.io/opwerm/layout-server` | `oci://ghcr.io/opwerm/charts/layout-server` |
 | [`gate/`](gate/README.md) | several models that share one GPU (llama-swap, llama.cpp, whisper.cpp), for a Jetson Orin | `ghcr.io/opwerm/model-gate` | `oci://ghcr.io/opwerm/charts/model-gate` |
+| [`gigaam/`](gigaam/README.md) | speech to text in 21 languages (GigaAM Multilingual v2, transcribe.cpp), on the processor, amd64 and arm64; not released yet | `ghcr.io/opwerm/gigaam-server` | `oci://ghcr.io/opwerm/charts/gigaam-server` |
 
 **Licences.** The files of this repository are MIT, except those a server's
 `LICENSES/` names otherwise. The images are not: they hold
@@ -40,6 +41,10 @@ same lines check it, with `oci://ghcr.io/opwerm/layout-server:v<version>-r<n>`.
 model-gate likewise, by a tag `gate/v<version>-r<n>` with
 `<version>` in [`gate/VERSION`](gate/VERSION), arm64 only; check it with
 `oci://ghcr.io/opwerm/model-gate:v<version>-r<n>`.
+
+gigaam-server (not released yet) is released in the same way by a tag
+`gigaam/v<version>-r<n>`, with `<version>` in
+[`gigaam/VERSION`](gigaam/VERSION).
 
 ## Working on it
 

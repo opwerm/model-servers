@@ -25,6 +25,10 @@ smoke-gate:
     docker buildx build --platform linux/arm64 -f gate/Dockerfile --target smoke \
         --build-arg JOBS={{jobs}} --output type=cacheonly --progress plain .
 
+# gigaam: the image, its tests and the server on made speech, for this machine.
+smoke-gigaam:
+    docker buildx build -f gigaam/Dockerfile --target smoke --build-arg JOBS={{jobs}} --output type=cacheonly --progress plain .
+
 # layout: the image, its tests and the server on a drawn page, for this machine.
 smoke-layout:
     docker buildx build -f layout/Dockerfile --target smoke --output type=cacheonly --progress plain .

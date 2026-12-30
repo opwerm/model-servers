@@ -3,6 +3,8 @@
 !layout
 !gate
 gate/test
+!gigaam
+**/__pycache__
 !scripts
 !LICENSE
 !.dockerignore
