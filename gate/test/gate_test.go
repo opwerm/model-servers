@@ -1,5 +1,5 @@
-// What the gate does, tried with gate-start, the released llama-swap and
-// stand-in engines, without a GPU. LLAMA_SWAP names the llama-swap binary; run
+// What the gate does, tried with gate-start, llama-swap as the image builds it
+// and stand-in engines, without a GPU. LLAMA_SWAP names the llama-swap binary; run
 // gate/test/run.sh to get the pinned one.
 package gate
 
@@ -63,6 +63,9 @@ type opts struct {
 	loadTimeoutS int
 	loadMSOfB    int  // instead of loadMS
 	failB        bool // b ends while it loads
+	minFreeMiB   int  // "min_free_mib"; the meminfo file is <dir>/meminfo
+	availableMiB int  // what that file says
+	memoryOfB    int  // instead of 100
 }
 
 type gate struct {
@@ -140,12 +143,16 @@ func start(t *testing.T, o opts) *gate {
 		if n == "c" {
 			engine = "whisper"
 		}
+		memory := 100
+		if n == "b" && o.memoryOfB > 0 {
+			memory = o.memoryOfB
+		}
 		models = append(models, map[string]any{"name": n, "engine": engine, "args": args,
-			"memory_mib": 100, "memory_source": "example", "upstream": n == "a"})
+			"memory_mib": memory, "memory_source": "example", "upstream": n == "a"})
 	}
 	addr := "127.0.0.1:" + strconv.Itoa(freePort(t))
 	settings, err := json.Marshal(map[string]any{
-		"listen": addr, "usable_mib": 200, "load_timeout_s": o.loadTimeoutS,
+		"listen": addr, "usable_mib": 200, "load_timeout_s": o.loadTimeoutS, "min_free_mib": o.minFreeMiB,
 		"api_key_file": write("key", key+"\n"), "upstream_key_file": write("upstream-key", upstreamKey+"\n"),
 		"models": models, "sets": [][]string{{"a", "c"}, {"b"}},
 	})
@@ -164,6 +171,7 @@ func start(t *testing.T, o opts) *gate {
 	g.cmd = exec.Command(startBin, "-settings", write("settings.json", string(settings)),
 		"-dir", filepath.Join(dir, "conf"), "-llama-swap", os.Getenv("LLAMA_SWAP"),
 		"-llama-server", engineBin, "-whisper-server", engineBin,
+		"-meminfo", write("meminfo", fmt.Sprintf("MemAvailable: %d kB\n", o.availableMiB*1024)),
 		"-start-port", strconv.Itoa(enginePorts(t)))
 	g.cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
 	g.cmd.Stdout, g.cmd.Stderr = logFile, logFile
@@ -621,6 +629,10 @@ func TestKeys(t *testing.T) {
 	open := []string{}
 	for _, path := range []string{"/health", "/wol-health", "/", "/ui", "/ui/", "/favicon.ico", "/upstream", "/api/mcp"} {
 		open = append(open, fmt.Sprintf("%s=%d", path, do("GET", path, "")))
+	}
+	// llama-swap is built without its web page.
+	if s := do("GET", "/ui/", ""); s != 404 {
+		t.Errorf("GET /ui/: %d, want 404: the web page is built in", s)
 	}
 	if s := do("POST", "/api/ui/session", ""); s != 403 {
 		t.Errorf("POST /api/ui/session without key: %d, want 403", s)

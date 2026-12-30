@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -19,9 +20,17 @@ import (
 type programs struct {
 	llamaSwap, llamaServer, whisperServer string
 	startPort                             int
+	// For the memory check: this program, and what it reads and writes.
+	self, meminfo, oomScore string
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == guardMode {
+		if runGuard(os.Args[2:]) != nil {
+			os.Exit(2) // the line is written already
+		}
+		return
+	}
 	var p programs
 	// The flags are for the tests; the image uses the defaults.
 	settings := flag.String("settings", "/etc/gate/settings.json", "the settings file")
@@ -30,9 +39,16 @@ func main() {
 	flag.StringVar(&p.llamaServer, "llama-server", "/opt/llama/llama-server", "llama-server")
 	flag.StringVar(&p.whisperServer, "whisper-server", "/opt/whisper/whisper-server", "whisper-server")
 	flag.IntVar(&p.startPort, "start-port", 5800, "the first loopback port of the engines")
+	flag.StringVar(&p.meminfo, "meminfo", "/proc/meminfo", "where MemAvailable is read")
+	flag.StringVar(&p.oomScore, "oom-score-adj", "/proc/self/oom_score_adj", "where an engine's score is raised")
 	flag.Parse()
 
-	argv, err := prepare(*settings, *dir, p)
+	var argv []string
+	self, err := os.Executable()
+	if err == nil {
+		p.self = self
+		argv, err = prepare(*settings, *dir, p)
+	}
 	if err == nil {
 		err = syscall.Exec(argv[0], argv, environment(os.Environ(), *dir))
 		err = fmt.Errorf("llama-swap: %w", err)
@@ -93,7 +109,13 @@ func prepare(settingsPath, dir string, p programs) ([]string, error) {
 	if err := writeJSON(keysPath, keysFile(s, key, upstreamKey)); err != nil {
 		return nil, err
 	}
-	if err := writeJSON(confPath, config(s, p, keysPath)); err != nil {
+	logFD := 0
+	if s.MinFreeMiB > 0 {
+		if logFD, err = logCopy(); err != nil {
+			return nil, err
+		}
+	}
+	if err := writeJSON(confPath, config(s, p, keysPath, logFD)); err != nil {
 		return nil, err
 	}
 	return []string{p.llamaSwap, "-config", confPath, "-listen", s.Listen}, nil
@@ -138,19 +160,28 @@ func keysFile(s Settings, key, upstreamKey string) any {
 	return map[string]any{"keys": keys}
 }
 
-func command(m Model, p programs) string {
+// command is what llama-swap runs for a model. With minFreeMiB above 0 it is
+// this program in front of the engine (guard.go), which checks the memory.
+func command(m Model, p programs, minFreeMiB, logFD int) string {
 	var args []string
 	switch m.Engine {
 	case engineLlama:
 		args = append(append([]string{p.llamaServer}, m.Args...),
 			// A GPU or nothing: a device that is not a GPU is an error.
 			"--device", "CUDA0", "--n-gpu-layers", "all",
+			// Its answers and /props name the model as the settings do, not its
+			// file. It splits this value at commas; a name has none.
+			"--alias", m.Name,
 			// No download, no web page, no look into other requests, and no
 			// memory beyond what was measured.
 			"--offline", "--no-ui", "--no-slots", "--fit", "off", "--cache-ram", "0")
 	case engineWhisper:
 		args = append(append([]string{p.whisperServer}, m.Args...),
 			"--inference-path", "/v1/audio/transcriptions", "--convert", "--tmp-dir", "/tmp")
+	}
+	if minFreeMiB > 0 {
+		args = append([]string{p.self, guardMode, "-model", m.Name, "-need-mib", strconv.Itoa(m.MemoryMiB + minFreeMiB),
+			"-meminfo", p.meminfo, "-oom-score-adj", p.oomScore, "-log-fd", strconv.Itoa(logFD), "--"}, args...)
 	}
 	quoted := make([]string, 0, len(args)+4)
 	for _, a := range args {
@@ -160,11 +191,11 @@ func command(m Model, p programs) string {
 	return strings.Join(append(quoted, "--host", "127.0.0.1", "--port", "${PORT}"), " ")
 }
 
-func config(s Settings, p programs, keysPath string) any {
+func config(s Settings, p programs, keysPath string, logFD int) any {
 	models := map[string]any{}
 	for _, m := range s.Models {
 		models[m.Name] = map[string]any{
-			"cmd":   command(m, p),
+			"cmd":   command(m, p, s.MinFreeMiB, logFD),
 			"proxy": "http://127.0.0.1:${PORT}",
 			"ttl":   0, // a model leaves only to make room
 			// Running or waiting; the next one gets 429 with Retry-After.

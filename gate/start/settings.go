@@ -18,6 +18,7 @@ import (
 type Settings struct {
 	Listen          string     `json:"listen"`
 	UsableMiB       int        `json:"usable_mib"`
+	MinFreeMiB      int        `json:"min_free_mib"`
 	APIKeyFile      string     `json:"api_key_file"`
 	UpstreamKeyFile string     `json:"upstream_key_file"`
 	LoadTimeoutS    int        `json:"load_timeout_s"`
@@ -173,6 +174,10 @@ func (s Settings) check() error {
 	}
 	if s.UsableMiB <= 0 || s.UsableMiB > maxMiB {
 		return errors.New("usable_mib: must be above 0")
+	}
+	// 0 is no memory check before a load.
+	if s.MinFreeMiB < 0 || s.MinFreeMiB > maxMiB {
+		return errors.New("min_free_mib: must be 0 or above")
 	}
 	// llama-swap raises anything below 15 to 15 without a word.
 	if s.LoadTimeoutS < 15 || s.LoadTimeoutS > 3600 {

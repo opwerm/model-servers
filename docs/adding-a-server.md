@@ -32,5 +32,6 @@ The release gate (`scripts/release-gate.sh`, NVIDIA's files) and
 `release.yaml` are written for whisper; `layout/` checks its licence texts in
 its smoke test and is released by `release-layout.yaml`. `gate/` holds no model:
 it takes `whisper-server` and NVIDIA's libraries from the released whisper
-image, runs the release gate on the result, and has no release workflow yet.
-After a new whisper release, set its digest in `gate/Dockerfile`.
+image, runs the release gate on the result, and is released by
+`release-model-gate.yaml`, which checks that whisper release too. After a new
+whisper release, set its tag and digest in `gate/Dockerfile`.

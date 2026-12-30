@@ -18,6 +18,9 @@ apiKey:
 settings:
   listen: "0.0.0.0:8080"
   usable_mib: 6000
+  # A model is started only if the node has its memory_mib and this much more
+  # available. An example, not measured.
+  min_free_mib: 1200
   models:
     - name: big-chat
       engine: llama

@@ -16,7 +16,7 @@ smoke:
         --build-arg JOBS={{jobs}} --output type=cacheonly --progress plain .
 
 # gate: the start program and llama-swap with a stand-in engine. No GPU, no
-# model. Needs Go; downloads llama-swap.
+# model. Needs Go, and Docker to build llama-swap.
 test-gate:
     sh gate/test/run.sh
 

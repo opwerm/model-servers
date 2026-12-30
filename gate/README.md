@@ -16,6 +16,8 @@ there at the same time. Every field: [`SETTINGS.md`](SETTINGS.md).
 ## What it does, and what not
 
 - A running request is never cut off to make room for another model.
+- At SIGTERM the gate stops listening at once. Running requests get up to 30
+  seconds; what still runs then is cut off.
 - **A model that is kept busy without a pause keeps a model of another set
   waiting; send one kind of work at a time.** llama-swap lets a new request for
   the model that is there go past one that waits for it to leave.
@@ -42,7 +44,13 @@ there at the same time. Every field: [`SETTINGS.md`](SETTINGS.md).
 
 Everything else needs `Authorization: Bearer <key>`. A few paths of llama-swap
 answer without a key: `/health`, `/wol-health`, `/`, `/ui`, `/favicon.ico` and
-`GET /upstream` (a redirect).
+`GET /upstream` (a redirect). llama-swap's web page is not built in: `/ui/` and
+`/favicon.ico` answer 404.
+
+`GET /v1/models` with the callers' key says for each model
+`"status": {"value": "loaded"}` or `"unloaded"`. `loaded` means that its engine
+is there in some form: a model that is starting (or waiting in the memory check)
+or stopping counts as loaded.
 
 ### The two keys
 
@@ -68,9 +76,12 @@ There is no released chart or image yet. The chart runs one replica: the memory
 limit of the settings holds only for one gate on one GPU.
 
 Memory of a Jetson is shared by the processor and the GPU. The gate does not
-measure it: it trusts the numbers in the settings. A board that runs out of
-memory loses its programs within seconds, so measure every model file before you
-add it, also a new version of one you had.
+measure what a model needs: it trusts the numbers in the settings. A board that
+runs out of memory loses its programs within seconds, so measure every model
+file before you add it, also a new version of one you had. With `min_free_mib`
+the gate also looks, before each load, whether the node has that memory
+available, and does not start the model if not
+([`SETTINGS.md`](SETTINGS.md#the-memory-check-before-a-load)).
 
 ## First start on the board
 
@@ -90,15 +101,30 @@ add it, also a new version of one you had.
 - llama-swap writes a large upload to `/tmp` while it reads it, and removes it
   after the request.
 
+## Release
+
+Not released yet. A tag `gate/v<version>-r<n>` on a commit of `master`, with
+`<version>` as in [`VERSION`](VERSION), starts
+[`release-model-gate.yaml`](../.github/workflows/release-model-gate.yaml):
+`git tag gate/v0.1.0-r1 && git push origin gate/v0.1.0-r1`. On an arm64 runner
+it checks the release of the whisper image that the build takes, tests and
+builds the image, and publishes it with the chart, the SBOMs, the sources of the
+LGPL parts, the build recipes (this one's and that whisper release's) and
+`SHA256SUMS`, with attestations; how to check them is in the
+[README](../README.md#releases) of the repository. Image tags never change; a
+rebuild is `-r<n+1>`, and a change of the gate raises `VERSION`.
+
 ## Build and test
 
 `sh gate/test/run.sh` (or `just test-gate`) runs the tests of the start program,
-and the real llama-swap in front of a stand-in engine: no GPU and no model.
+and the real llama-swap in front of a stand-in engine: no GPU and no model. It
+needs Go, and Docker to build llama-swap as the image does.
 
 `just smoke-gate` builds the image and runs its checks. It needs a native arm64
 builder. `whisper-server`, `ffmpeg` and NVIDIA's libraries are not built again:
 they are copied from this repository's released `whisper-server` image, by
-digest. Only `llama-server` is compiled.
+digest. `llama-server` and llama-swap are built from pinned commits, llama-swap
+without its web page.
 
 Licences of everything in the image: [`LICENSES/`](LICENSES/README.md). **The
 image holds NVIDIA libraries that are not open source**
