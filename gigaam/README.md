@@ -44,11 +44,11 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
   empty when there is nothing. Music and noise can look like speech, so it is
   not an error; where it matters that no speech is lost, listen there. A piece
   that gave some text, but not all of it, is not listed.
-- **Damaged files.** A FLAC, MP4, MP3 or WAV file that is damaged, or (not
-  MP3) cut short, is refused with 400. A cut Ogg, WebM or MP3 file gives the
-  text up to the cut, with 200: these say nowhere how long they were. An MP3
-  cut out of a longer one is read. Because of the same strictness, MP3 files
-  glued together, or with bytes that are no audio at the end, can be refused.
+- **Cut and damaged files.** A FLAC, MP4 or WAV file that is cut short or
+  damaged is refused with 400. An MP3, Ogg or WebM recording that is cut or
+  damaged gives the text up to the damage, or around it, with status 200. So an
+  MP3 cut out of a longer one, MP3s glued together and an MP3 with bytes that
+  are no audio at the end are read.
 - **Not in the answer:** `language`, `avg_logprob`, `no_speech_prob`: the engine
   gives no such estimate for this model.
 - `build` changes when an answer can change: the code, the models, the engine,

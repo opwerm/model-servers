@@ -26,6 +26,7 @@ ff -f lavfi -i anullsrc=r=16000:cl=mono -t 20 -c:a pcm_s16le "$out/silence.wav"
 
 # An MP4 with its index in front, so that half of it still looks like a file.
 ff -i "$out/en.wav" -c:a aac -movflags +faststart "$out/fast.mp4"
+ff -i "$out/ru.wav" -c:a libmp3lame "$out/ru.mp3"
 # An MP3 with a tag and a cover picture.
 ff -f lavfi -i color=red:s=64x64 -frames:v 1 "$tmp/cover.jpg"
 ff -i "$out/en.wav" -i "$tmp/cover.jpg" -map 0:a -map 1:v -c:a libmp3lame -c:v copy -id3v2_version 3 \

@@ -109,8 +109,9 @@ def decode(ffmpeg, source, target, max_seconds, timeout):
     # -t before -i limits what is read; one second more shows that it was longer.
     command = [ffmpeg, "-nostdin", "-y", "-v", "quiet", "-max_alloc", str(1 << 28),
                "-protocol_whitelist", "file", "-t", str(max_seconds + 1), "-f", reader]
-    # A file of these that is cut or damaged is refused, not read in part.
-    if reader in ("mov", "flac", "mp3", "wav"):
+    # A file of these that is cut or damaged is refused, not read in part. Not
+    # MP3: a cut one is not noticed, and glued ones would be refused.
+    if reader in ("mov", "flac", "wav"):
         command.append("-xerror")
     if reader == "mov":
         command += ["-enable_drefs", "0"]  # no data from other files

@@ -87,6 +87,14 @@ def main():
             text = transcribe(f"en.{extension}", language="en")["text"]
             assert "river" in text.lower(), f"{extension}: {text}"
 
+        # Two MP3s glued together, also with zeros or junk after them.
+        both = (audio / "en.mp3").read_bytes() + (audio / "ru.mp3").read_bytes()
+        for tail in (b"", bytes(1000), b"not audio " * 50):
+            status, body = ask(url + "/v1/audio/transcriptions", both + tail, response_format="json")
+            assert status == 200, f"glued mp3: status {status} {body}"
+            for word in ("river", "реку"):
+                assert word in body["text"].lower(), f"glued mp3: no '{word}': {body['text']}"
+
         first = transcribe("en.ogg", language="auto")
         assert transcribe("en.ogg", language="auto") == first, "another answer to the same recording"
         assert transcribe("en.ogg", language="ja")["segments"], "a language the model does not have"

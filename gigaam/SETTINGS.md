@@ -27,10 +27,12 @@ For some windows of 12 to 24 s of speech the model answers only "blank": no
 text at all, or a part of it. Seen at the engine's pinned commit: the decoder
 has no limit that stops it early and the features are not normalised over the
 window; a cut of 0.1 s at the start, faint noise or another loudness can bring
-all words back; the F16 weights fail on most of the same windows as Q8_0, and
-the thread count and the processor's code (AVX-512 or AVX2) change nothing. So
-it is the model's, or the engine's reading of it (the original PyTorch model was
-not compared). The guard is the reading again in parts.
+all words back. So it is the model's, or the engine's reading of it. The guard
+is the reading again in parts.
+
+Measured, so that nobody searches again: the F16 weights fail on 4 of the same
+6 windows as Q8_0; the thread count and the processor's code (AVX-512 or AVX2)
+change nothing; the original PyTorch model was not compared.
 
 2026-12-30, the machine below, speech made by espeak-ng without any pause,
 words of the text found in the answer:
