@@ -104,6 +104,7 @@ func TestRefuses(t *testing.T) {
 		"two words":         {func(s map[string]any) { s["api_key_file"] = h.path("two") }, "api_key_file"},
 		"no listen":         {func(s map[string]any) { delete(s, "listen") }, "listen"},
 		"short timeout":     {func(s map[string]any) { s["load_timeout_s"] = 5 }, "load_timeout_s"},
+		"negative free":     {func(s map[string]any) { s["min_free_mib"] = -1 }, "min_free_mib"},
 		"no model file":     {func(s map[string]any) { model(s, 0)["args"] = args("-m", h.path("nothing")) }, "model small: the file of argument -m"},
 		"empty model file":  {func(s map[string]any) { model(s, 0)["args"] = args("--model", h.path("zero.gguf")) }, "the file of argument --model"},
 		"no model argument": {func(s map[string]any) { model(s, 0)["args"] = args("--reranking") }, "no --model argument"},
@@ -122,7 +123,7 @@ func TestRefuses(t *testing.T) {
 	for _, flag := range []string{"--host", "--port", "--port=1", "--device", "-ngl", "--n-gpu-layers", "--n_gpu_layers",
 		"--fit", "--cache-ram", "--no-offline", "--ui", "--no-slots", "--api-key", "--verbose", "-lv", "--metrics",
 		"--media-path", "--tools-runtime", "--mcp-servers-config", "--rpc", "--cache-disk", "--no-kv-offload", "-nkvo",
-		"-otd", "-hf", "--log-jsonl", "--list-devices", "--ctx_size", "value"} {
+		"-otd", "-hf", "--log-jsonl", "--list-devices", "--ctx_size", "-a", "--alias", "value"} {
 		cases["llama "+flag] = struct {
 			do   change
 			want string
@@ -215,7 +216,8 @@ func TestWrites(t *testing.T) {
 		if name == "speech" {
 			want = append(want, "'--inference-path' '/v1/audio/transcriptions' '--convert' '--tmp-dir' '/tmp'")
 		} else {
-			want = append(want, "'--device' 'CUDA0' '--n-gpu-layers' 'all' '--offline' '--no-ui' '--no-slots' '--fit' 'off' '--cache-ram' '0'")
+			want = append(want, "'--device' 'CUDA0' '--n-gpu-layers' 'all' '--alias' '"+name+
+				"' '--offline' '--no-ui' '--no-slots' '--fit' 'off' '--cache-ram' '0'")
 		}
 		for _, w := range want {
 			if !strings.Contains(cmd, w) {

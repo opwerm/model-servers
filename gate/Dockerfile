@@ -8,10 +8,11 @@
 #   image    the gate without any model (the default, the last stage)
 #   smoke    the same plus the checks; the build fails if one fails
 #   source   the sources of the LGPL parts, for a release
+#   llama-swap-binary   llama-swap alone, for this machine: the tests use it
 #
 # whisper-server, ffmpeg and NVIDIA's three libraries are taken from this
 # repository's released whisper-server image, by digest: the same bytes, not a
-# second build of them. Only llama-server is built here.
+# second build of them. llama-server and llama-swap are built here.
 #
 # The image holds files of NVIDIA that are not open source: see
 # gate/LICENSES/NVIDIA.md. Nothing of NVIDIA's runs on the build machine except
@@ -38,9 +39,14 @@ ARG FFMPEG_SHA256=8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04b
 
 # renovate: datasource=github-releases depName=mostlygeek/llama-swap extractVersion=^v(?<version>.+)$
 ARG LLAMA_SWAP_VERSION=287
-# Of llama-swap_<version>_linux_arm64.tar.gz, from the release's own checksum
-# file. Change it with the version, and the amd64 one in gate/test/run.sh.
-ARG LLAMA_SWAP_SHA256=ed4c1702f53990f57896dbbee9df58a8fc7ecd8a945a55461ed4bbb4f6401778
+# llama-swap: the commit is what is built, the one of the tag v<version>. Change
+# it with the version.
+ARG LLAMA_SWAP_COMMIT=8f0cfefbec8079f751b6944e49711524e13ed78c
+
+# The licence of the code from github.com/kelindar/event (v1.5.2) that is inside
+# llama-swap, in internal/event: llama-swap's tree does not carry the text.
+ARG EVENT_LICENSE_URL=https://raw.githubusercontent.com/kelindar/event/a21322c4ad486f377823561cc6d85574c5ca7d57/LICENSE
+ARG EVENT_LICENSE_SHA256=7c6bda7c63c1bb1eb778d1e7cf0f208071b99e878f463d32e589c9f6eab1fb72
 
 # llama.cpp: the commit is what is built; the build number names it.
 ARG LLAMA_CPP_BUILD=13681
@@ -183,32 +189,51 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOTOOLCHAIN=local \
     go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/gate-start . \
  && cp /usr/local/go/LICENSE /out/Go-BSD-3-Clause.txt
 
-# llama-swap's release binary, and the licence texts of the Go modules that the
-# binary itself says it holds. A module without a licence file stops the build.
+# llama-swap, built from the pinned commit, and the licence texts of the Go
+# modules that the binary itself says it holds. A module without a licence file
+# stops the build. Built without the tags of its release builds, `embed_ui` and
+# `embed_src`: no web page (and so none of its JavaScript) and no copy of the
+# source inside. Cross compiled, for the platform that is asked for.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS llama-swap
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ARG TARGETARCH
 ARG LLAMA_SWAP_VERSION
-ARG LLAMA_SWAP_SHA256
-WORKDIR /work
-RUN curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 -o llama-swap.tar.gz \
-      "https://github.com/mostlygeek/llama-swap/releases/download/v${LLAMA_SWAP_VERSION}/llama-swap_${LLAMA_SWAP_VERSION}_linux_arm64.tar.gz" \
- && echo "${LLAMA_SWAP_SHA256}  llama-swap.tar.gz" | sha256sum -c - \
- && mkdir /out \
- && tar -xzf llama-swap.tar.gz llama-swap LICENSE.md \
- && install -m 0755 llama-swap /out/llama-swap \
- && cp LICENSE.md /out/llama-swap-MIT.txt
+ARG LLAMA_SWAP_COMMIT
+ARG EVENT_LICENSE_URL
+ARG EVENT_LICENSE_SHA256
+WORKDIR /src
+RUN git init -q . \
+ && for try in 1 2 3 4 5 6; do \
+      git fetch -q --depth 1 https://github.com/mostlygeek/llama-swap "${LLAMA_SWAP_COMMIT}" && break; \
+      sleep $((try * 15)); \
+    done \
+ && git checkout -q FETCH_HEAD \
+ && test "$(git rev-parse HEAD)" = "${LLAMA_SWAP_COMMIT}"
+RUN CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" GOTOOLCHAIN=local \
+    go build -mod=readonly -trimpath -buildvcs=false \
+      -ldflags="-s -w -X main.version=v${LLAMA_SWAP_VERSION} -X main.commit=${LLAMA_SWAP_COMMIT:0:7}" \
+      -o /out/llama-swap . \
+ && cp LICENSE.md /out/llama-swap-MIT.txt \
+ && curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
+      -o /tmp/event-LICENSE "${EVENT_LICENSE_URL}" \
+ && echo "${EVENT_LICENSE_SHA256}  /tmp/event-LICENSE" | sha256sum -c -
 RUN go version -m /out/llama-swap \
       | awk '$1 == "dep" { if (p != "") print p, v; p = $2; v = $3 } $1 == "=>" { p = $2; v = $3 } END { print p, v }' >modules \
  && test "$(wc -l <modules)" -gt 20 \
  && while read -r path version; do \
       dir="$(go mod download -json "$path@$version" | sed -n 's/^\t"Dir": "\(.*\)",$/\1/p')"; \
       test -n "$dir"; \
-      files="$(find "$dir" -maxdepth 1 -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) | sort)"; \
+      files="$(find "$dir" -maxdepth 1 -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) ! -name '*.go' | sort)"; \
       test -n "$files" || { echo "no licence file: $path $version" >&2; exit 1; }; \
       for f in $files; do \
         printf '\n===== %s %s: %s =====\n\n' "$path" "$version" "${f##*/}"; cat "$f"; \
       done; \
-    done <modules >/out/llama-swap-third-party.txt
+    done <modules >/out/llama-swap-third-party.txt \
+ && { printf '\n===== github.com/kelindar/event, in internal/event: LICENSE =====\n\n'; cat /tmp/event-LICENSE; } \
+      >>/out/llama-swap-third-party.txt
+
+FROM scratch AS llama-swap-binary
+COPY --from=llama-swap /out/llama-swap /llama-swap
 
 # Always the arm64 image, whatever builds it: its files are only copied.
 # hadolint ignore=DL3029

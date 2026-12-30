@@ -11,6 +11,7 @@ is made up.
 |---|---|---|
 | `listen` | none, required | the address, `0.0.0.0:8080` in the chart |
 | `usable_mib` | none, required | the memory all models of one set may need together |
+| `min_free_mib` | 0, off | the memory check before a load (below): what must stay available on top of the model's `memory_mib` |
 | `api_key_file` | none, required | the callers' key, one word (the chart sets it) |
 | `upstream_key_file` | none | the second key; required exactly when a model has `upstream` (the chart sets it) |
 | `load_timeout_s` | 600, not measured | how long a model may take to load, 15 to 3600. Large models on a slow disk take minutes |
@@ -33,6 +34,30 @@ A model:
 Measure `memory_mib` with the largest requests you send: the context size, the
 pictures and the length of a recording change it.
 
+## The memory check before a load
+
+With `min_free_mib` above 0, llama-swap starts each engine through `gate-start`
+itself. It reads `MemAvailable` of `/proc/meminfo` and wants the model's
+`memory_mib` + `min_free_mib`. It waits up to 5 s for the memory of a model that
+has just stopped to come back. Then it either becomes the engine, in the same
+process, or ends without starting it:
+
+```
+gate-start: model big-chat: not started: 6200 MiB needed, 5100 MiB available
+```
+
+This line is in the gate's log, also with `log_engines` off. The caller gets
+**500**, as for every load that fails. A `MemAvailable` that cannot be read
+refuses the load too.
+
+Before it becomes the engine, it sets the engine's `oom_score_adj` to 1000, so
+that the kernel takes an engine first and not another program of the node. If
+that is not possible, it says so in one line and goes on.
+
+**It is a guard, not a reservation:** two models that load at the same moment
+can each see the same memory as free, and an engine may take more later than
+`memory_mib` says.
+
 ## Flags
 
 `args` may hold only flags on a list, `allowedFlags` in
@@ -46,7 +71,8 @@ added after a look at what it does.
 Set by the gate:
 
 - llama: `--device CUDA0 --n-gpu-layers all --offline --no-ui --no-slots
-  --fit off --cache-ram 0`, and a loopback address
+  --fit off --cache-ram 0`, a loopback address, and `--alias <name>`, so that
+  the engine's answers and `/props` name the model as the settings do
 - whisper: `--inference-path /v1/audio/transcriptions --convert --tmp-dir /tmp`,
   and a loopback address
 
@@ -71,8 +97,8 @@ llama-swap 287 starts a new request for a model that is there before it looks at
 requests that wait for that model to leave. A change that would repair it, not
 made here: in `internal/router/scheduler/fifo.go` take that shortcut only when
 no queued request needs this model to leave, both at the start of a request and
-where the queue is drained; build llama-swap from source and offer the change to
-its authors. Test `b2` fails when a new release behaves differently.
+where the queue is drained. The image builds llama-swap from source, so it can
+carry such a patch; offer the change to its authors too. Test `b2` fails when a new release behaves differently.
 
 ## Stopping
 

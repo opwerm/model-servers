@@ -30,7 +30,7 @@
     {
       "matchDepNames": ["mostlygeek/llama-swap"],
       "prBodyNotes": [
-        "Update both SHA-256 (gate/Dockerfile and gate/test/run.sh) from the release's checksum file, then run gate/test/run.sh. A failing test b2 means the scheduler changed: see gate/SETTINGS.md."
+        "Set LLAMA_SWAP_COMMIT to the commit of the new tag, check that the event licence still fits internal/event, then run gate/test/run.sh. A failing test b2 means the scheduler changed: see gate/SETTINGS.md."
       ]
     },
     {

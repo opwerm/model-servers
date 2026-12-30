@@ -20,7 +20,9 @@ for arg in BASE_IMAGE CUDA_REPO CUDA_KEY_FILE CUDA_SIGNER_FPR FFMPEG_VERSION FFM
 	b=$(grep "^ARG $arg=" gate/Dockerfile || true)
 	[ -n "$a" ] && [ "$a" = "$b" ] || { echo "gate copies: ARG $arg differs" >&2; bad=1; }
 done
-# The test runs the llama-swap that the image holds, built for the other machine.
-grep -q '^ARG LLAMA_SWAP_VERSION=' gate/Dockerfile || bad=1
+# The list of built parts (sbom-gate.sh) reads these.
+for arg in LLAMA_SWAP_VERSION LLAMA_SWAP_COMMIT; do
+	grep -q "^ARG $arg=" gate/Dockerfile || { echo "gate copies: ARG $arg is missing" >&2; bad=1; }
+done
 [ "$bad" = 0 ] && echo "gate copies: passed"
 exit "$bad"
