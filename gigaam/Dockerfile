@@ -198,5 +198,5 @@ LABEL org.opencontainers.image.title="gigaam-server" \
       org.opencontainers.image.source="https://github.com/opwerm/model-servers" \
       org.opencontainers.image.version="$RELEASE" \
       org.opencontainers.image.revision="$REVISION" \
-      org.opencontainers.image.licenses="MIT AND LGPL-2.1-or-later AND BSL-1.0" \
-      org.opencontainers.image.description="Speech to text with GigaAM Multilingual v2 (transcribe.cpp, processor). Licences of all parts: /licenses and /usr/share/doc"
+      org.opencontainers.image.licenses="MIT AND LGPL-2.1-or-later AND BSL-1.0 AND Unicode-3.0" \
+      org.opencontainers.image.description="Speech to text with GigaAM Multilingual v2 (transcribe.cpp, processor). Licences of all parts: /licenses; those of the Debian packages: /usr/share/doc"

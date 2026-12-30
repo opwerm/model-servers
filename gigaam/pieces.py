@@ -1,10 +1,19 @@
 """Cuts a recording into the pieces that the model takes, at its silences.
 
 The model hears at most 25 s at once, so a longer recording is cut where the
-voice detector finds no speech. All positions are samples at RATE.
+voice detector finds no speech. For some pieces of speech the model gives no
+text or too little of it, while their halves give all words: such a piece is
+read again in parts. All positions are samples at RATE.
 """
 
+import array
+import math
+
 RATE = 16000
+# A reading with fewer characters than this for each second is not trusted,
+# if the piece is longer than SHORTEST_CUT.
+SPARSE = 3
+SHORTEST_CUT = 4 * RATE
 # Below the 25 s window of the engine.
 MAX_PIECE = 24 * RATE
 # Speech this close together is one piece, while it fits.
@@ -40,6 +49,33 @@ def speech(total, read, detect, block=BLOCK, margin=MARGIN):
             done = end
         else:
             at += max(done, edge)
+
+
+def quietest(samples):
+    """Where to cut `samples` (f32le, as all processors here keep numbers) in
+    two: the middle of the quietest 100 ms of its middle third."""
+    values = array.array("f", samples)
+    step = RATE // 100
+    low, high = len(values) // 3, 2 * len(values) // 3
+    energy = [math.sumprod(values[i:i + step], values[i:i + step]) for i in range(low, high - step + 1, step)]
+    best = min(range(len(energy) - 9), key=lambda i: sum(energy[i:i + 10]))
+    return low + (best + 5) * step
+
+
+def listen(start, end, read, hear):
+    """What hear(samples) makes of [start, end): the (start, end, text) read,
+    and the (start, end) that stayed empty at every size."""
+    samples = read(start, end - start)
+    text = hear(samples)
+    found = [(start, end, text)] if text else []
+    if end - start > SHORTEST_CUT and len(text) < SPARSE * (end - start) / RATE:
+        middle = start + quietest(samples)
+        first, lost_first = listen(start, middle, read, hear)
+        second, lost_second = listen(middle, end, read, hear)
+        halves = first + second
+        if len(" ".join(t for _, _, t in halves)) > len(text):
+            return halves, lost_first + lost_second
+    return found, [] if text else [(start, end)]
 
 
 def pack(spans, longest=MAX_PIECE, gap=JOIN_GAP):

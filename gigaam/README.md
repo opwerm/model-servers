@@ -20,7 +20,8 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
 ```json
 {"task": "transcribe", "duration": 5.2, "text": "Hello there.",
  "build": "gigaam-multilingual-v2-e2e-rnnt-0123456789ab",
- "segments": [{"id": 0, "start": 0.3, "end": 1.4, "text": "Hello there."}]}
+ "segments": [{"id": 0, "start": 0.3, "end": 1.4, "text": "Hello there."}],
+ "unread": []}
 ```
 
 - **Containers:** Ogg (Opus, Vorbis), WAV, MP3, FLAC, MP4/M4A (AAC, MP3, Opus,
@@ -32,6 +33,22 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
 - **Segments** are pieces of the recording between silences, at most 24 s each,
   with their times. Silence gives no segment. A recording is cut inside speech
   only when there is no pause in 24 s.
+- **A piece that reads too thin is read again in parts.** For some pieces of
+  speech the model gives no text, or far too little, while their halves give
+  all words. When a piece longer than 4 s gives fewer than 3 characters for
+  each second, it is cut at its quietest place near the middle and both halves
+  are read, again down to about 4 s; the longer reading is kept. Such pieces
+  cost up to about four times the work.
+- **`unread`** (`verbose_json`) lists the times, `{"start": , "end": }`, where
+  the voice detector heard speech and the model gave no text at any size. It is
+  empty when there is nothing. Music and noise can look like speech, so it is
+  not an error; where it matters that no speech is lost, listen there. A piece
+  that gave some text, but not all of it, is not listed.
+- **Damaged files.** A FLAC, MP4, MP3 or WAV file that is damaged, or (not
+  MP3) cut short, is refused with 400. A cut Ogg, WebM or MP3 file gives the
+  text up to the cut, with 200: these say nowhere how long they were. An MP3
+  cut out of a longer one is read. Because of the same strictness, MP3 files
+  glued together, or with bytes that are no audio at the end, can be refused.
 - **Not in the answer:** `language`, `avg_logprob`, `no_speech_prob`: the engine
   gives no such estimate for this model.
 - `build` changes when an answer can change: the code, the models, the engine,
@@ -101,20 +118,26 @@ and `SHA256SUMS`, with attestations; how to check them is in the
   is closed until you name the clients. It connects to nothing: FFmpeg is built
   without network support and the engine holds no network code.
 - The log has status, sizes, length in seconds and time: no text, no file name,
-  no byte of a recording. The engine's and FFmpeg's own messages are dropped.
+  no byte of a recording. FFmpeg's and the engine's own messages are dropped,
+  but for one line that ggml prints at start: the code it loaded for the
+  processor.
 - A recording is on disk only in a directory under `/tmp`, removed when the
   request ends, also after a fault; what a killed run left is removed at the
   next start.
 - One recording at a time. A second one waits 3 s for the place, then gets 429.
+- 16 connections at once. When all are taken, the oldest one that has sent no
+  request is closed, so idle connections do not keep `/health` from answering.
 - The text is a model's: it can hold words that were not said, above all in
   noise that sounds like speech.
-- A client that closes its connection stops the work.
+- A client that closes its connection stops the recognition. Decoding and
+  voice detection are not interrupted: the work ends when they are done.
 
 ## Build
 
 `just smoke-gigaam` builds the image for the machine you are on and runs the
 tests: speech that espeak-ng makes during the build, in every container, a
-recording of two minutes, silence, and damaged files. Another length:
+recording of two minutes, about five minutes of speech without a pause (95 % of
+its words have to be found), silence, and damaged files. Another length:
 `--build-arg LONG_SECONDS=1200`.
 
 Licences of everything in the image: [`LICENSES/`](LICENSES/README.md).

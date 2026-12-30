@@ -27,7 +27,8 @@ echo "${MODEL_SHA256:?}  /models/model.gguf" | sha256sum --strict -c - || fail "
 echo "${VAD_SHA256:?}  /models/vad.bin" | sha256sum --strict -c - || fail "the voice model is not the pinned one"
 
 for name in README.md model-servers-MIT.txt transcribe.cpp-MIT.txt ggml-MIT.txt miniz-MIT.txt Silero-VAD-MIT.txt \
-	GigaAM-MIT.txt tinyBLAS-MIT.txt yarn-MIT.txt Sleef-BSL-1.0.txt FFmpeg-LGPL-2.1.txt FFmpeg-LICENSE.md; do
+	GigaAM-MIT.txt tinyBLAS-MIT.txt yarn-MIT.txt Sleef-BSL-1.0.txt FFmpeg-LGPL-2.1.txt FFmpeg-LICENSE.md \
+	Arm-optimized-routines-MIT.txt Unicode-3.0.txt; do
 	[ -s "/licenses/$name" ] || fail "licence text /licenses/$name is missing"
 done
 

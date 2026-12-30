@@ -12,6 +12,8 @@ image has them in `/licenses` beside the others.
 | ggml, as transcribe.cpp carries it (with its own patches) | MIT | [ggml-MIT.txt](ggml-MIT.txt) |
 | code of others in those libraries: tinyBLAS (Mozilla), YaRN, miniz | MIT | [tinyBLAS-MIT.txt](tinyBLAS-MIT.txt), [yarn-MIT.txt](yarn-MIT.txt), [miniz-MIT.txt](miniz-MIT.txt) |
 | a logarithm ported from Sleef, in `libtranscribe` | BSL 1.0 | [Sleef-BSL-1.0.txt](Sleef-BSL-1.0.txt) |
+| vector exponential and logarithm adapted from Arm Optimized Routines, in ggml | MIT (of "MIT OR Apache-2.0 WITH LLVM-exception") | [Arm-optimized-routines-MIT.txt](Arm-optimized-routines-MIT.txt) |
+| tables made from the Unicode Character Database, in `libtranscribe` | Unicode License v3 | [Unicode-3.0.txt](Unicode-3.0.txt) |
 | parts ported from Silero VAD and llama.cpp into `libtranscribe` | MIT | `Silero-VAD-MIT.txt`; llama.cpp's notice is ggml's |
 | the speech model, GigaAM Multilingual v2 e2e RNNT, converted to GGUF (Q8_0) | MIT, **see below** | [GigaAM-MIT.txt](GigaAM-MIT.txt) |
 | the voice activity model, Silero VAD 6.2.0, as ggml-org converted it | MIT | `Silero-VAD-MIT.txt` |

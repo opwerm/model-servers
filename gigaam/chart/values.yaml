@@ -22,7 +22,7 @@ args: []
 # by default, are about 460 MB.
 tmpSizeLimit: 1Gi
 
-# Measured on one amd64 machine only (SETTINGS.md): up to 950 MiB resident.
+# Measured on one amd64 machine only (SETTINGS.md): up to 970 MiB resident.
 resources:
   requests:
     cpu: "2"
