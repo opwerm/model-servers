@@ -88,6 +88,16 @@ jobs:
             --attest type=sbom,generator=docker/buildkit-syft-scanner:stable-1@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430 \
             -f layout/Dockerfile --target image \
             --output "type=oci,dest=dist/image-$ARCH.oci.tar" .
+      # A client of the server names the build that it wants, so the notes say it.
+      - name: The build that the server names
+        run: |
+          docker buildx build --progress plain --platform "linux/$ARCH" \
+            --build-arg RELEASE="$RELEASE" --build-arg REVISION="$GITHUB_SHA" \
+            -f layout/Dockerfile --target image --load -t layout-build:local .
+          docker run --rm --network none --entrypoint /usr/bin/python3 layout-build:local -c \
+            'import sys; sys.path.insert(0, "/opt/layout"); import server; print(server.build_id("/models/inference.onnx"))' \
+            | tee "dist/build-$ARCH.txt"
+          grep -Eqx 'pp-doclayoutv4-[0-9a-f]{12}' "dist/build-$ARCH.txt"
       - name: The sources and the other release files
         run: |
           docker buildx build --platform "linux/$ARCH" -f layout/Dockerfile --target source \
@@ -180,6 +190,9 @@ jobs:
 
           Image: \`$IMAGE:$RELEASE\`
           Chart: \`oci://$CHARTS/layout-server\`, \`--version ${RELEASE#v}\`
+
+          The \`build\` in its answers: \`$(cat "$RUNNER_TEMP/dist/build-amd64.txt")\` on amd64,
+          \`$(cat "$RUNNER_TEMP/dist/build-arm64.txt")\` on arm64.
 
           The sources of glibc and the build recipe are attached. The model's card
           names Apache 2.0 only as a tag: see layout/LICENSES/README.md.

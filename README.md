@@ -6,8 +6,8 @@ Helm chart.
 | server | what | image | chart |
 |---|---|---|---|
 | [`whisper/`](whisper/README.md) | speech to text (whisper.cpp) with CUDA, for a Jetson Orin | `ghcr.io/opwerm/whisper-server` | `oci://ghcr.io/opwerm/charts/whisper-server` |
-| [`layout/`](layout/README.md) | the blocks of a scanned page and their reading order (PP-DocLayoutV4), on the processor, amd64 and arm64; not released yet | `ghcr.io/opwerm/layout-server` | `oci://ghcr.io/opwerm/charts/layout-server` |
-| [`gate/`](gate/README.md) | several models that share one GPU (llama-swap, llama.cpp, whisper.cpp), for a Jetson Orin; not released yet | `ghcr.io/opwerm/model-gate` | `oci://ghcr.io/opwerm/charts/model-gate` |
+| [`layout/`](layout/README.md) | the blocks of a scanned page and their reading order (PP-DocLayoutV4), on the processor, amd64 and arm64 | `ghcr.io/opwerm/layout-server` | `oci://ghcr.io/opwerm/charts/layout-server` |
+| [`gate/`](gate/README.md) | several models that share one GPU (llama-swap, llama.cpp, whisper.cpp), for a Jetson Orin | `ghcr.io/opwerm/model-gate` | `oci://ghcr.io/opwerm/charts/model-gate` |
 
 **Licences.** The files of this repository are MIT, except those a server's
 `LICENSES/` names otherwise. The images are not: they hold
@@ -32,12 +32,12 @@ gh attestation verify <file> --repo opwerm/model-servers
 sha256sum -c SHA256SUMS
 ```
 
-layout-server (not released yet) is released the same way by a tag
+layout-server is released the same way by a tag
 `layout/v<version>-r<n>`, where `<version>` is in
 [`layout/VERSION`](layout/VERSION); one image tag holds amd64 and arm64. The
 same lines check it, with `oci://ghcr.io/opwerm/layout-server:v<version>-r<n>`.
 
-model-gate (not released yet) likewise, by a tag `gate/v<version>-r<n>` with
+model-gate likewise, by a tag `gate/v<version>-r<n>` with
 `<version>` in [`gate/VERSION`](gate/VERSION), arm64 only; check it with
 `oci://ghcr.io/opwerm/model-gate:v<version>-r<n>`.
 

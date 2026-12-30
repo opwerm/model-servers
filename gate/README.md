@@ -11,7 +11,7 @@ The image holds no model. The host mounts the model files and writes the
 settings: which models there are, how much memory each needs, and which may be
 there at the same time. Every field: [`SETTINGS.md`](SETTINGS.md).
 
-**Not released, and the image has not been built or run on a GPU yet.**
+**The image has not been run on a GPU yet.**
 
 ## What it does, and what not
 
@@ -103,7 +103,7 @@ available, and does not start the model if not
 
 ## Release
 
-Not released yet. A tag `gate/v<version>-r<n>` on a commit of `master`, with
+A tag `gate/v<version>-r<n>` on a commit of `master`, with
 `<version>` as in [`VERSION`](VERSION), starts
 [`release-model-gate.yaml`](../.github/workflows/release-model-gate.yaml):
 `git tag gate/v0.1.0-r1 && git push origin gate/v0.1.0-r1`. On an arm64 runner
