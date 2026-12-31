@@ -58,9 +58,12 @@ podSecurityContext:
 Changes in `1.9.6-r3`:
 
 - Uploads that could not be decoded are no longer left in `/tmp`.
-- MP4/M4A with AAC sound is read.
+- MP4/M4A with AAC sound is read, also when its times go back a little.
+- MP2, Speex, and WAV with mu-law, A-law, ADPCM or 64-bit floating point are
+  read.
 - A file the server cannot read is answered 415 or 400, not 500 (see
   [Use](#use)).
+- The decoding of one file ends after 30 minutes of processor time.
 - `MALLOC_ARENA_MAX=2`: less memory is kept after long recordings
   ([`SETTINGS.md`](SETTINGS.md)).
 - The image carries the licences of the CCCL headers compiled into the server.
@@ -71,20 +74,23 @@ is given, and the chart has `podSecurityContext.supplementalGroups`.
 ## Use
 
 - `POST /v1/audio/transcriptions` (multipart field `file`), `GET /health`.
-- **Audio formats:** Ogg (Opus, Vorbis), FLAC, MP3, WAV and MP4/M4A with AAC
-  sound (MP3, Opus and FLAC sound in an MP4 too). Of a video only the sound is
-  taken: there is no video decoder. The reader is chosen by the file's first
-  bytes and forced; playlists and lists of files are not read. **Matroska/WebM
-  and AAC without a container are not supported.**
+- **Audio formats:** Ogg (Opus, Vorbis, Speex, FLAC), FLAC, MP3, MP2, WAV
+  (PCM, floating point, mu-law, A-law, IMA and Microsoft ADPCM, MP3, MP2) and
+  MP4/M4A with AAC sound (MP3, Opus and FLAC sound in an MP4 too). Of a video
+  only the sound is taken: there is no video decoder. The reader is chosen by
+  the file's first bytes and forced; playlists and lists of files are not read.
+  **Matroska/WebM and AAC without a container are not supported.**
 
 | status | `{"error": ...}` | when |
 |---|---|---|
 | 400 | `the audio cannot be decoded` | one of the formats above, but damaged or without sound |
-| 415 | `unsupported audio format` | not one of the formats above |
+| 415 | `unsupported audio format` | not one of the formats above, or sound that the decoder does not have (ALAC, for one) |
 | 500 | `the audio could not be converted`, `failed to process audio` | a fault of the server |
 
 A cut or damaged MP4 is refused as a whole. A cut or damaged file of another
-format can give the text up to the damage, with status 200.
+format can give the text up to the damage, with status 200. So can files put
+one after the other in one Ogg: see
+[`SETTINGS.md`](SETTINGS.md#files-that-give-only-a-part).
 - Settings and what they were measured with: [`SETTINGS.md`](SETTINGS.md).
 
 ## Limits
