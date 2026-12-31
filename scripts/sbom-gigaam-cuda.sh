@@ -15,6 +15,16 @@ nvidia() { # nvidia <library> <package>
 		  licenses: [{license: {name: "NVIDIA CUDA Toolkit EULA"}}]}'
 }
 
+# NVIDIA's CCCL: headers of it are compiled into the engine's libggml-cuda.so.
+cccl() {
+	version=$(arg CCCL_LICENSE_URL | sed -n 's|.*/cccl/v\([0-9.]*\)/LICENSE$|\1|p')
+	[ -n "$version" ] || { echo "sbom: no version of CCCL" >&2; exit 1; }
+	jq -n --arg v "$version" \
+		'{type: "library", name: "CCCL", version: $v,
+		  description: "Thrust, CUB and libcu++ of NVIDIA, compiled in from their headers",
+		  licenses: [{expression: "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause"}]}'
+}
+
 # The models, FFmpeg and transcribe.cpp are those of the processor image
 # (scripts/test-gigaam-copies.sh holds the pins together).
 components=$(
@@ -22,6 +32,7 @@ components=$(
 	nvidia libcudart cuda-cudart-13-2
 	nvidia libcublas libcublas-13-2
 	nvidia libcublasLt libcublas-13-2
+	cccl
 )
 echo "$components" | jq -s --arg r "$release" \
 	'{bomFormat: "CycloneDX", specVersion: "1.5", version: 1,

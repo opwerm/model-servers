@@ -131,7 +131,11 @@ It never goes to the processor instead:
 - after an error of the engine while it reads a recording, that request gets
   500, also when its time was over, and the server ends (exit code 70), so that
   it is started again. It ends once the answers under way have reached their
-  clients, at most 30 s later; until then `/health` and new recordings get 503;
+  clients: normally at once, after about 30 s when a client does not read, and
+  after up to about 90 s in the worst case (the answer to the failed request and
+  another answer both stuck). Until then `/health` and new recordings get 503.
+  Whatever stops the server must wait that long: the chart's liveness probe
+  restarts it only after 2 minutes or more of 503;
 - an error inside CUDA itself ends the process at once, in ggml: the client sees
   a closed connection.
 

@@ -160,8 +160,9 @@ RUN git init -q . \
 # With CUDA. TRANSCRIBE_GGML_BACKEND_DL is off on purpose: libggml then needs
 # libggml-cuda, which needs libcuda.so.1, so without the node's driver nothing
 # loads at all; as a module, ggml would skip it in silence. 87 is the Orin's
-# compute capability (8.7); `-real` leaves the PTX out. NVIDIA's code is only in
-# NVIDIA's own files, unchanged.
+# compute capability (8.7); `-real` leaves the PTX out. No other file of
+# NVIDIA's toolkit is in the image; what of CCCL is compiled in, see the top of
+# this file.
 FROM toolchain AS engine
 ARG JOBS
 COPY --from=engine-source /src /src

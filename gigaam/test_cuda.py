@@ -268,7 +268,7 @@ class End(unittest.TestCase):
         # Its own TMPDIR: at its end the server removes what it finds there.
         environment = dict(os.environ, TMPDIR=directory.name, PYTHONPATH=os.pathsep.join(sys.path))
         process = subprocess.Popen(
-            [sys.executable, "-c", f"import test_cuda; test_cuda.child({mode!r}, {directory.name!r})"],
+            [sys.executable, "-B", "-c",f"import test_cuda; test_cuda.child({mode!r}, {directory.name!r})"],
             env=environment, stderr=subprocess.PIPE, text=True)
         self.addCleanup(process.stderr.close)
         self.addCleanup(process.wait)
