@@ -14,11 +14,13 @@ shellcheck=koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782
 helm=alpine/helm:3.19.0@sha256:aef9b56f64e866207d9591d0abd8f6d767b36aadd12edf68f8a719716d9d29c9
 # renovate: datasource=docker depName=ghcr.io/yannh/kubeconform
 kubeconform=ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
+# renovate: datasource=docker depName=python
+python=python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 run() { docker run --rm -v "$PWD:/src:ro" -w /src "$@"; }
 
 echo "== hadolint";   run "$hadolint" hadolint whisper/Dockerfile layout/Dockerfile gate/Dockerfile gigaam/Dockerfile \
-	gigaam/Dockerfile.cuda
+	gigaam/Dockerfile.cuda models/bge-reranker-v2-m3/Dockerfile
 echo "== actionlint"; run "$actionlint" -color
 echo "== shellcheck"; run "$shellcheck" scripts/*.sh whisper/smoke.sh whisper/no-gpu-test.sh \
 	whisper/make-audio.sh whisper/requests-test.sh layout/smoke.sh \
@@ -27,6 +29,8 @@ echo "== shellcheck"; run "$shellcheck" scripts/*.sh whisper/smoke.sh whisper/no
 echo "== gate copies"; sh scripts/test-gate-copies.sh
 echo "== gigaam copies"; sh scripts/test-gigaam-copies.sh
 echo "== release gate"; bash scripts/test-release-gate.sh
+echo "== model list"; run "$python" python3 -I scripts/models.py check
+echo "== model tool"; run "$python" python3 -I scripts/test_models.py
 
 echo "== chart"
 rendered=$(mktemp -d)
