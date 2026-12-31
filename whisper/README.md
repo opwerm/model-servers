@@ -17,10 +17,11 @@ goes to work, start it once on the Orin:
 
 1. Install the chart with the new digest (one server at a time: there is no room
    for two). The group of `/dev/nvmap` may be needed, see [Install](#install).
-2. The log must name the CUDA device. whisper.cpp here is **changed by one
-   patch** ([`require-gpu.patch`](require-gpu.patch)): without `--no-gpu`, a
-   server that finds no GPU, or cannot initialize it, does not start. It exits
-   with `no usable GPU` in the log instead of going on with the CPU.
+2. The log must name the CUDA device. whisper.cpp here is **changed by two
+   patches** (see [Limits](#limits)): by
+   [`require-gpu.patch`](require-gpu.patch), without `--no-gpu` a server that
+   finds no GPU, or cannot initialize it, does not start. It exits with
+   `no usable GPU` in the log instead of going on with the CPU.
 3. `curl localhost:8080/health` says `ok`, and
    `curl -F file=@voice.ogg localhost:8080/v1/audio/transcriptions` returns the
    right text (use `kubectl port-forward`).
