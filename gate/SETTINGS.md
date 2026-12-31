@@ -82,8 +82,10 @@ Set by the gate:
   long recordings)
 - whisper: `--max-decoded-bytes 600000000`, about 5 hours of sound (half that
   with `--diarize`); a longer recording is answered 413. It is the one of these
-  that `args` may replace: it comes before them, and the last value holds. To
-  raise it, raise `tmpSizeLimit` ([`/tmp`](#tmp)) and measure `memory_mib` again
+  that `args` may replace: it comes before them, and the last value holds. Its
+  value is a whole number of bytes above 0, without units: anything else, such
+  as `1e9` or `600MB`, stops the start. To raise it, raise `tmpSizeLimit`
+  ([`/tmp`](#tmp)) and measure `memory_mib` again
 - gigaam: `--vad /opt/gigaam/vad.bin --ffmpeg /opt/gigaam/ffmpeg`, and a
   loopback address. Allowed in `args` besides `--model`: `--threads`,
   `--max-bytes`, `--max-seconds`, `--max-work-seconds`, `--read-timeout`

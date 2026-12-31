@@ -291,6 +291,13 @@ func (m Model) check() error {
 			return fmt.Errorf("argument %s has no value", flag)
 		}
 		if what == oneValue {
+			// whisper-server reads what it can of a number: 1e9 as 1 and 600MB
+			// as 600, and then answers 413 to everything.
+			if flag == "--max-decoded-bytes" {
+				if n, err := strconv.ParseInt(m.Args[i], 10, 64); err != nil || n <= 0 {
+					return fmt.Errorf("argument %s: want a whole number of bytes above 0, without a unit", flag)
+				}
+			}
 			continue
 		}
 		if info, err := os.Stat(m.Args[i]); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
