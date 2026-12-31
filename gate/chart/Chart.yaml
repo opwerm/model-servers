@@ -1,8 +1,9 @@
 apiVersion: v2
 name: model-gate
-description: Models that share one GPU, llama-server and whisper-server behind llama-swap, for a Jetson Orin (the image holds NVIDIA files under NVIDIA's CUDA EULA)
+description: Models that share one GPU, llama-server, whisper-server and gigaam-server behind llama-swap, for a Jetson Orin (the image holds NVIDIA files under NVIDIA's CUDA EULA)
 type: application
-# The release sets both from a git tag. There is no release yet.
+# The release sets both from a git tag gate/v<version>-r<n>; these are
+# placeholders.
 version: 0.0.0
 appVersion: dev
 home: https://github.com/opwerm/model-servers

@@ -28,6 +28,11 @@ there at the same time. Every field: [`SETTINGS.md`](SETTINGS.md).
 - A model takes two requests at a time, running or waiting. The next one gets
   429 with `Retry-After`. Right after a caller went away, its place may still be
   counted as taken for a moment.
+- **A gigaam model works on one recording at a time.** A second request waits
+  3 s for its turn and then gets 429 with `Retry-After`. It needs a
+  `Content-Length`: a chunked upload gets 400. It takes uploads up to 32 MiB
+  (its `--max-bytes`), and the gate takes none above `max_request_mib`
+  ([`SETTINGS.md`](SETTINGS.md#the-gigaam-engine)).
 - A model that fails to load, or takes longer than `load_timeout_s`, answers the
   request with **500**. A caller cannot tell this from an error of the request.
   An engine that dies during a request answers 502.
@@ -97,10 +102,18 @@ available, and does not start the model if not
 - The gate's log has the path, status, size and time of each request. No body.
 - The engines' lines are **off** by default: `whisper-server` logs the name of
   an uploaded file. Turn `log_engines` on to find a fault, and off again.
-- `whisper-server` keeps a file that its decoder rejects in `/tmp` until the pod
-  goes ([`../whisper/README.md`](../whisper/README.md)).
+- Each speech model has its own directory for uploads and decoded sound,
+  `/tmp/speech-<n>`, `<n>` its place in `models`, which only the gate's user may
+  open. It is emptied before the engine starts and after it has ended, also
+  after a crash or a kill, and when the gate starts.
+- What can stay in it: while the model is there, a file that `whisper-server`'s
+  decoder rejects ([`../whisper/README.md`](../whisper/README.md)). After a
+  crash of the whole container, or when the gate is stopped and does not wait
+  for the engine to end, the files stay until the gate starts again in the same
+  pod or the pod goes.
 - llama-swap writes a large upload to `/tmp` while it reads it, and removes it
-  after the request.
+  after the request. If llama-swap itself is killed, that file stays until the
+  pod goes.
 
 ## Release
 

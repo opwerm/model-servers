@@ -22,6 +22,8 @@ type programs struct {
 	// gigaam-server is a Python program with its own ffmpeg and voice detector.
 	python, gigaamServer, gigaamFFmpeg, gigaamVAD string
 	startPort                                     int
+	// Where the speech engines' directories are made.
+	tmp string
 	// For the memory check: this program, and what it reads and writes.
 	self, meminfo, oomScore string
 }
@@ -40,6 +42,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == tmpMode {
+		status, err := runOwnTmp(os.Args[2:])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "gate-start:", err)
+		}
+		os.Exit(status)
+	}
 	var p programs
 	// The flags are for the tests; the image uses the defaults.
 	settings := flag.String("settings", "/etc/gate/settings.json", "the settings file")
@@ -52,6 +61,7 @@ func main() {
 	flag.StringVar(&p.gigaamFFmpeg, "gigaam-ffmpeg", "/opt/gigaam/ffmpeg", "gigaam-server's ffmpeg")
 	flag.StringVar(&p.gigaamVAD, "gigaam-vad", "/opt/gigaam/vad.bin", "gigaam-server's voice detector")
 	flag.IntVar(&p.startPort, "start-port", 5800, "the first loopback port of the engines")
+	flag.StringVar(&p.tmp, "tmp", "/tmp", "where the speech engines' directories are made")
 	flag.StringVar(&p.meminfo, "meminfo", "/proc/meminfo", "where MemAvailable is read")
 	flag.StringVar(&p.oomScore, "oom-score-adj", "/proc/self/oom_score_adj", "where an engine's score is raised")
 	flag.Parse()
@@ -123,6 +133,16 @@ func prepare(settingsPath, dir string, p programs) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("output directory: %w", pathless(err))
 	}
+	// What an earlier run of this container left goes now, not at the first
+	// request for the model.
+	for i, m := range s.Models {
+		if m.Engine == engineLlama {
+			continue
+		}
+		if err := emptyDir(speechDir(p.tmp, i)); err != nil {
+			return nil, fmt.Errorf("model %s: its directory for temporary files: %w", m.Name, pathless(err))
+		}
+	}
 	keysPath, confPath := filepath.Join(dir, "keys.yaml"), filepath.Join(dir, "config.yaml")
 	if err := writeJSON(keysPath, keysFile(s, key, upstreamKey)); err != nil {
 		return nil, err
@@ -179,8 +199,10 @@ func keysFile(s Settings, key, upstreamKey string) any {
 }
 
 // command is what llama-swap runs for a model. With minFreeMiB above 0 it is
-// this program in front of the engine (guard.go), which checks the memory.
-func command(m Model, p programs, minFreeMiB, logFD int) string {
+// this program in front of the engine (guard.go), which checks the memory. A
+// speech model has a directory tmp, and this program before all of it
+// (owntmp.go); for a llama model tmp is empty.
+func command(m Model, p programs, minFreeMiB, logFD int, tmp string) string {
 	var args []string
 	// Loopback only. ${PORT} is llama-swap's, so it stays unquoted.
 	listen := []string{"--host", "127.0.0.1", "--port", "${PORT}"}
@@ -197,7 +219,7 @@ func command(m Model, p programs, minFreeMiB, logFD int) string {
 			"--offline", "--no-ui", "--no-slots", "--fit", "off", "--cache-ram", "0")
 	case engineWhisper:
 		args = append(append([]string{p.whisperServer}, m.Args...),
-			"--inference-path", "/v1/audio/transcriptions", "--convert", "--tmp-dir", "/tmp")
+			"--inference-path", "/v1/audio/transcriptions", "--convert", "--tmp-dir", tmp)
 	case engineGigaAM:
 		// The server's start program is for CUDA or nothing by itself.
 		args = append(append([]string{p.python, p.gigaamServer}, m.Args...),
@@ -208,6 +230,9 @@ func command(m Model, p programs, minFreeMiB, logFD int) string {
 		args = append([]string{p.self, guardMode, "-model", m.Name, "-need-mib", strconv.Itoa(m.MemoryMiB + minFreeMiB),
 			"-meminfo", p.meminfo, "-oom-score-adj", p.oomScore, "-log-fd", strconv.Itoa(logFD), "--"}, args...)
 	}
+	if tmp != "" {
+		args = append([]string{p.self, tmpMode, "-dir", tmp, "--"}, args...)
+	}
 	quoted := make([]string, 0, len(args)+4)
 	for _, a := range args {
 		quoted = append(quoted, "'"+a+"'")
@@ -217,13 +242,17 @@ func command(m Model, p programs, minFreeMiB, logFD int) string {
 
 func config(s Settings, p programs, keysPath string, logFD int) any {
 	models := map[string]any{}
-	for _, m := range s.Models {
+	for i, m := range s.Models {
+		tmp, stop := "", "'"+p.self+"' "+stopMode+" ${PID}"
+		if m.Engine != engineLlama {
+			tmp, stop = speechDir(p.tmp, i), stop+" "+tmpMode
+		}
 		model := map[string]any{
-			"cmd":   command(m, p, s.MinFreeMiB, logFD),
+			"cmd":   command(m, p, s.MinFreeMiB, logFD, tmp),
 			"proxy": "http://127.0.0.1:${PORT}",
 			// In place of llama-swap's own SIGTERM, which at a swap it follows
 			// by SIGKILL only after healthCheckTimeout (stop.go).
-			"cmdStop": "'" + p.self + "' " + stopMode + " ${PID}",
+			"cmdStop": stop,
 			"ttl":     0, // a model leaves only to make room
 			// Running or waiting; the next one gets 429 with Retry-After.
 			"concurrencyLimit": 2,

@@ -18,12 +18,20 @@ const (
 	// What an engine gets to end by itself after SIGTERM.
 	stopGrace = 10 * time.Second
 	stopPoll  = 50 * time.Millisecond
+	// A speech engine has this program in front of it (owntmp.go), which kills
+	// the engine after stopGrace itself and then empties its directory. It gets
+	// this much more before it is killed too.
+	tmpMargin = 3 * time.Second
 )
 
-// runStop is the mode as llama-swap calls it, with the engine's pid. llama-swap
-// starts each engine as the leader of a process group of its own, so the group
-// has the same number.
+// runStop is the mode as llama-swap calls it, with the pid of what it started,
+// and "own-tmp" when that is owntmp.go's mode. llama-swap starts it as the
+// leader of a process group of its own, so the group has the same number.
 func runStop(args []string) error {
+	grace := stopGrace
+	if len(args) == 2 && args[1] == tmpMode {
+		grace, args = grace+tmpMargin, args[:1]
+	}
 	if len(args) != 1 {
 		return errors.New("stop: want one process id")
 	}
@@ -31,7 +39,7 @@ func runStop(args []string) error {
 	if err != nil || pid <= 1 { // -1 and 0 would name other processes
 		return errors.New("stop: not a process id")
 	}
-	return stopGroup(pid, stopGrace)
+	return stopGroup(pid, grace)
 }
 
 // stopGroup waits for the engine, at most for grace, then sends SIGKILL to what

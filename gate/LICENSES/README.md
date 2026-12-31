@@ -24,9 +24,9 @@ this directory.
 `whisper-server`, its `ffmpeg`, the three NVIDIA libraries and their texts come
 from the released whisper-server image of this repository; gigaam-server, its
 `ffmpeg`, the voice detector and their texts from the released
-gigaam-server-cuda image. One text comes with them that is about a model that is
-not here, `Whisper-model-OpenAI-MIT.txt`: **this image holds no model but the
-voice detector.**
+gigaam-server-cuda image. Two texts come with them that are about models that
+are not here, `Whisper-model-OpenAI-MIT.txt` and `GigaAM-MIT.txt`: **this image
+holds no model but the voice detector.**
 
 llama-swap's own release binaries carry a web page made of JavaScript packages.
 The binary here is built without it (the build tags `embed_ui` and `embed_src`

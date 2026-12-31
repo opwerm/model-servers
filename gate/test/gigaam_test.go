@@ -24,6 +24,18 @@ func (g *gate) at(what, name string, n int) time.Time {
 	return time.Time{}
 }
 
+// noticed waits until llama-swap has seen the n-th engine that ended by itself.
+// For a speech model that is when the keeper of its directory has ended too,
+// after it emptied the directory; a request before that can get 502.
+func (g *gate) noticed(n int) {
+	g.t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); strings.Count(g.output(), "upstream process exited unexpectedly") < n; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			g.t.Fatal("llama-swap did not see the engine end")
+		}
+	}
+}
+
 // stays fails when c is started again with nobody asking: no loop.
 func (g *gate) stays(starts int) {
 	g.t.Helper()
@@ -116,7 +128,7 @@ func TestGigaAMAskedWhileEnding(t *testing.T) {
 	}
 	between := g.ask(context.Background(), "c")
 	g.waitFor("die", "c", 1)
-	time.Sleep(200 * time.Millisecond)
+	g.noticed(1)
 	if again := g.must("c"); again.pid == old.pid {
 		t.Error("same pid")
 	}
