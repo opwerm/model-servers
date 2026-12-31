@@ -132,6 +132,10 @@ done
 sec aac -movflags +frag_keyframe+empty_moov+default_base_moof "$more/fragments.m4a"
 ff -f lavfi -i sine=frequency=440:duration=1 -i "$tmp/small.png" -map 0 -map 1 -c:a aac -ac 1 \
 	-c:v copy -disposition:v attached_pic "$more/cover.m4a"
+# An MP4 with AAC that its sender calls Ogg or MP3, by name and by the type
+# that goes with the name: it is read by its bytes.
+cp "$good/tone.m4a" "$more/m4a_named.ogg"
+cp "$good/tone.m4a" "$more/m4a_named.mp3"
 # The times jump: forwards, and backwards.
 sec aac -bsf:a "setts=ts='if(gt(N,20),TS+480000,TS)'" "$more/gap.m4a"
 ff -f lavfi -i sine=frequency=440:duration=3 -ac 1 -c:a aac -bsf:a "setts=ts='if(gt(N,50),TS-20000,TS)'" "$more/backwards.m4a"
