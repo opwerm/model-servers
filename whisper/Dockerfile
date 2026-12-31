@@ -6,7 +6,8 @@
 # Targets:
 #   image    the server with its model (the default, the last stage)
 #   smoke    the same plus the checks; the build fails if one fails
-#   no-gpu-test  require-gpu.patch on a build without CUDA; part of smoke
+#   no-gpu-test  both patches and the decoder, on a build without CUDA; part of
+#            smoke, and runs on any machine
 #   source   the sources of the LGPL parts, for a release
 #
 # The image holds files of NVIDIA that are not open source: see
@@ -94,11 +95,19 @@ RUN apt-get -o Acquire::Retries=5 update \
 ENV PATH=/usr/local/cuda/bin:$PATH \
     LIBRARY_PATH=/usr/local/cuda/lib64/stubs
 
+# The compiler without NVIDIA's packages, for what needs no CUDA.
+FROM fetch AS tools
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends build-essential cmake ninja-build \
+ && rm -rf /var/lib/apt/lists/*
+
 # A decoder for untrusted audio files, so it is built with almost nothing in it:
-# no network, no playlists, no video, no external libraries, and only the
-# formats of speech. The server calls it as `ffmpeg -i <temp file> ...`
-# (whisper-server --convert). It is linked against Debian's glibc dynamically.
-FROM toolchain AS ffmpeg
+# no network, no playlists, no video decoder, no external libraries, one
+# protocol (file), and only the formats of speech. MP4/M4A for its AAC sound
+# only. whisper-server (--convert) forces the reader by the file's first bytes
+# (uploads.patch). It is linked against Debian's glibc dynamically.
+FROM tools AS ffmpeg
 ARG JOBS
 COPY --from=ffmpeg-source /ffmpeg.tar.xz /src/ffmpeg.tar.xz
 WORKDIR /src
@@ -108,15 +117,15 @@ RUN tar -xJf ffmpeg.tar.xz --strip-components=1 \
       --disable-doc --disable-debug --disable-ffplay --disable-ffprobe \
       --disable-avdevice --disable-swscale --disable-x86asm \
       --enable-protocol=file \
-      --enable-demuxer=ogg,flac,mp3,wav \
-      --enable-parser=opus,vorbis,mpegaudio,flac \
-      --enable-decoder=opus,vorbis,mp3float,flac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
+      --enable-demuxer=ogg,flac,mp3,wav,mov \
+      --enable-parser=opus,vorbis,mpegaudio,flac,aac \
+      --enable-decoder=opus,vorbis,mp3float,flac,aac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
       --enable-encoder=pcm_s16le --enable-muxer=wav \
       --enable-filter=aresample,aformat,anull \
  && make -j"${JOBS}" ffmpeg \
  && strip ffmpeg && ./ffmpeg -hide_banner -version
 
-# whisper.cpp at the pinned commit, with our one patch.
+# whisper.cpp at the pinned commit, with our two patches.
 FROM fetch AS whisper-source
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 # The commit, not the tag, is what is checked out. Change both together; a
@@ -127,7 +136,7 @@ ARG WHISPER_COMMIT=96ec4d9823e9d0211944172da35f9f29134af990
 RUN apt-get -o Acquire::Retries=5 update \
  && apt-get -o Acquire::Retries=5 install -y --no-install-recommends git \
  && rm -rf /var/lib/apt/lists/*
-COPY whisper/require-gpu.patch /require-gpu.patch
+COPY whisper/require-gpu.patch whisper/uploads.patch /
 WORKDIR /src
 RUN git init -q . \
  && for try in 1 2 3 4 5 6; do \
@@ -137,21 +146,20 @@ RUN git init -q . \
  && git checkout -q FETCH_HEAD \
  && test "$(git rev-parse HEAD)" = "${WHISPER_COMMIT}"
 # git apply has no fuzz; a hunk that had to be moved fails the build too.
-RUN git apply --verbose /require-gpu.patch 2>&1 | tee /tmp/apply.log \
+RUN git apply --verbose /require-gpu.patch /uploads.patch 2>&1 | tee /tmp/apply.log \
  && ! grep -q "offset" /tmp/apply.log \
  && git diff --stat
 
-# The patch, tried on the same sources built without CUDA, for the processor of
-# the build machine: there is no GPU, so the server must not start unless
-# --no-gpu is given. None of this is in the image; `smoke` needs it to pass.
-FROM fetch AS no-gpu-test
-SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# The patches and the decoder, tried on the same sources built without CUDA, for
+# the processor of the build machine: there is no GPU, so the server must not
+# start unless --no-gpu is given; then requests-test.sh sends it files. None of
+# this is in the image; `smoke` needs it to pass.
+FROM tools AS no-gpu-test
 ARG JOBS
-RUN apt-get -o Acquire::Retries=5 update \
- && apt-get -o Acquire::Retries=5 install -y --no-install-recommends build-essential cmake ninja-build \
- && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper-source /src /src
-COPY whisper/no-gpu-test.sh /no-gpu-test.sh
+COPY --from=ffmpeg /src/ffmpeg /usr/local/bin/ffmpeg
+COPY --from=smoke-audio /audio/ /audio/
+COPY whisper/no-gpu-test.sh whisper/requests-test.sh /
 WORKDIR /src
 RUN cmake -S . -B build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
@@ -160,6 +168,7 @@ RUN cmake -S . -B build -G Ninja \
       -DWHISPER_BUILD_TESTS=OFF \
  && cmake --build build --target whisper-server -j"${JOBS}"
 RUN --network=none bash /no-gpu-test.sh /src/build/bin/whisper-server /src/models/for-tests-ggml-tiny.bin \
+ && bash /requests-test.sh /src/build/bin/whisper-server /src/models/for-tests-ggml-tiny.bin /audio \
  && touch /passed
 
 FROM toolchain AS whisper
@@ -244,19 +253,15 @@ CMD ["--host", "0.0.0.0", "--port", "8080", \
 
 # ---- checks; none of this is in the image ----
 
-# One second of tone in each format the decoder takes, made by Debian's ffmpeg.
+# The files of the checks, made by Debian's ffmpeg (make-audio.sh): one second
+# of tone in each format the decoder takes, and files it has to refuse.
 FROM ${BASE_IMAGE} AS smoke-audio
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-# $flags is split into words on purpose.
-# hadolint ignore=SC2086
 RUN apt-get -o Acquire::Retries=5 update \
  && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg \
- && rm -rf /var/lib/apt/lists/* \
- && mkdir /audio \
- && for out in "opus.ogg -c:a libopus" "vorbis.ogg -c:a libvorbis" "tone.flac -c:a flac" "tone.mp3 -c:a libmp3lame" "tone.wav -c:a pcm_s16le"; do \
-      read -r name flags <<<"$out"; \
-      ffmpeg -hide_banner -f lavfi -i sine=frequency=440:duration=1 -ac 1 $flags "/audio/$name"; \
-    done
+ && rm -rf /var/lib/apt/lists/*
+COPY whisper/make-audio.sh /make-audio.sh
+RUN bash /make-audio.sh /audio
 
 # The release gate (scripts/release-gate.sh) and the library check. Both only
 # read the files of the image.

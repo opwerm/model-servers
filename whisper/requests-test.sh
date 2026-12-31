@@ -1,0 +1,91 @@
+#!/bin/bash
+# requests-test.sh <whisper-server> <tiny model> <audio dir>: uploads.patch and
+# the image's decoder, on a build without CUDA. <audio dir> is from
+# make-audio.sh, and `ffmpeg` on the PATH is the image's. It runs in the
+# `no-gpu-test` stage of the Dockerfile; nothing of NVIDIA's is there.
+set -euo pipefail
+
+server=$1
+model=$2
+audio=$3
+port=${PORT:-8080}
+url=http://127.0.0.1:$port
+work=$(mktemp -d)
+pid=
+trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "$work"' EXIT
+
+fail() {
+	cat "$work/log" >&2 || true
+	echo "requests-test: FAIL: $*" >&2
+	exit 1
+}
+
+start() { # start <temporary directory>
+	"$server" --host 127.0.0.1 --port "$port" --inference-path /v1/audio/transcriptions \
+		--model "$model" --no-gpu --convert --tmp-dir "$1" >"$work/log" 2>&1 &
+	pid=$!
+	curl -fsS -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused "$url/health" || fail "it did not start"
+}
+
+stop() {
+	kill "$pid"
+	wait "$pid" 2>/dev/null || true
+	pid=
+}
+
+post() { # post <file>: prints the status, the answer goes to $work/answer
+	curl -sS -o "$work/answer" -w '%{http_code}' -F "file=@$1" -F response_format=json \
+		"$url/v1/audio/transcriptions"
+}
+
+empty() { # empty <when>: nothing but what was there before the server
+	left=$(ls -A "$work/tmp")
+	[ "$left" = "$(printf 'keep.txt\nwhisper-server-notes.wav')" ] || fail "$1, in the temporary directory: $left"
+}
+
+expect() { # expect <status> <body or nothing> <file>...
+	local status=$1 body=$2 file got
+	shift 2
+	for file; do
+		got=$(post "$file")
+		[ "$got" = "$status" ] || fail "${file##*/}: status $got, not $status: $(head -c 300 "$work/answer")"
+		[ -z "$body" ] || [ "$(cat "$work/answer")" = "$body" ] || fail "${file##*/}: answer $(cat "$work/answer")"
+		empty "after ${file##*/}"
+		echo "ok: ${file##*/}: $got"
+	done
+}
+
+# What a killed server left is removed at the start; other files stay.
+mkdir "$work/tmp"
+touch "$work/tmp/keep.txt" "$work/tmp/whisper-server-notes.wav" \
+	"$work/tmp/whisper-server-20260101-000000-1.wav" "$work/tmp/whisper-server-20260101-000000-1.wav_temp.wav"
+start "$work/tmp"
+empty "after the start"
+echo "ok: left-over files are removed at the start"
+
+expect 200 "" "$audio"/good/*
+expect 400 '{"error":"the audio cannot be decoded"}' "$audio"/damaged/*
+expect 415 '{"error":"unsupported audio format"}' "$audio"/unknown/*
+# The other answers of the server are not turned into "File Not Found".
+[ "$(curl -sS -o "$work/answer" -w '%{http_code}' -F x=y "$url/v1/audio/transcriptions")" = 400 ] ||
+	fail "no file: not 400"
+grep -q "no 'file' field" "$work/answer" || fail "no file: answer $(cat "$work/answer")"
+[ "$(curl -sS -o /dev/null -w '%{http_code}' "$url/nothing")" = 404 ] || fail "unknown path: not 404"
+
+# An upload that breaks off half way.
+exec 3<>"/dev/tcp/127.0.0.1/$port"
+printf 'POST /v1/audio/transcriptions HTTP/1.1\r\nHost: x\r\nContent-Type: multipart/form-data; boundary=b\r\nContent-Length: 100000\r\n\r\n--b\r\nContent-Disposition: form-data; name="file"; filename="a.ogg"\r\n\r\nOggS' >&3
+exec 3>&-
+sleep 1
+expect 200 "" "$audio/good/opus.ogg"
+stop
+
+# A fault of the server stays 500: the temporary directory cannot be written.
+start "$work/missing"
+got=$(post "$audio/good/opus.ogg")
+[ "$got" = 500 ] || fail "no temporary directory: status $got, not 500"
+! grep -q -e "$work" "$work/answer" || fail "the answer has a path"
+echo "ok: a fault of the server is 500"
+stop
+
+echo "requests-test: all passed"
