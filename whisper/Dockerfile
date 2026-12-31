@@ -165,6 +165,17 @@ RUN git apply --verbose /require-gpu.patch /uploads.patch 2>&1 | tee /tmp/apply.
  && ! grep -q "offset" /tmp/apply.log \
  && git diff --stat
 
+# The files of the checks, made by Debian's ffmpeg (make-audio.sh): one second
+# of tone in each format the decoder takes, and files it has to refuse. None of
+# this is in the image.
+FROM ${BASE_IMAGE} AS smoke-audio
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+COPY whisper/make-audio.sh /make-audio.sh
+RUN bash /make-audio.sh /audio
+
 # The patches and the decoder, tried on the same sources built without CUDA, for
 # the processor of the build machine: there is no GPU, so the server must not
 # start unless --no-gpu is given; then requests-test.sh sends it files. None of
@@ -272,16 +283,6 @@ CMD ["--host", "0.0.0.0", "--port", "8080", \
      "--convert", "--tmp-dir", "/tmp"]
 
 # ---- checks; none of this is in the image ----
-
-# The files of the checks, made by Debian's ffmpeg (make-audio.sh): one second
-# of tone in each format the decoder takes, and files it has to refuse.
-FROM ${BASE_IMAGE} AS smoke-audio
-SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN apt-get -o Acquire::Retries=5 update \
- && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg \
- && rm -rf /var/lib/apt/lists/*
-COPY whisper/make-audio.sh /make-audio.sh
-RUN bash /make-audio.sh /audio
 
 # The release gate (scripts/release-gate.sh) and the library check. Both only
 # read the files of the image.

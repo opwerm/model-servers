@@ -19,7 +19,8 @@ run() { docker run --rm -v "$PWD:/src:ro" -w /src "$@"; }
 
 echo "== hadolint";   run "$hadolint" hadolint whisper/Dockerfile layout/Dockerfile gate/Dockerfile gigaam/Dockerfile
 echo "== actionlint"; run "$actionlint" -color
-echo "== shellcheck"; run "$shellcheck" scripts/*.sh whisper/smoke.sh whisper/no-gpu-test.sh layout/smoke.sh \
+echo "== shellcheck"; run "$shellcheck" scripts/*.sh whisper/smoke.sh whisper/no-gpu-test.sh \
+	whisper/make-audio.sh whisper/requests-test.sh layout/smoke.sh \
 	gate/smoke.sh gate/test/run.sh gigaam/smoke.sh gigaam/make-audio.sh
 echo "== gate copies"; sh scripts/test-gate-copies.sh
 echo "== release gate"; bash scripts/test-release-gate.sh
