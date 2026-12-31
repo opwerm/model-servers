@@ -272,7 +272,9 @@ WORKDIR /tmp
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/whisper-server"]
 
-# The settings were measured: whisper/SETTINGS.md.
+# The settings were measured: whisper/SETTINGS.md. --max-decoded-bytes is about
+# 5 hours of mono sound, so that a longer recording is answered 413 before the
+# chart's memory runs out.
 FROM runtime AS final
 COPY --from=model /models/ /models/
 CMD ["--host", "0.0.0.0", "--port", "8080", \
@@ -281,7 +283,7 @@ CMD ["--host", "0.0.0.0", "--port", "8080", \
      "--vad", "--vad-model", "/models/vad.bin", \
      "-vt", "0.3", "-vp", "300", "-vsd", "500", \
      "-mc", "0", "--no-language-probabilities", "-t", "1", \
-     "--convert", "--tmp-dir", "/tmp"]
+     "--convert", "--tmp-dir", "/tmp", "--max-decoded-bytes", "600000000"]
 
 # ---- checks; none of this is in the image ----
 

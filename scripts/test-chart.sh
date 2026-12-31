@@ -35,7 +35,7 @@ common whisper-server "$chart" default digest
 helm lint --strict "$chart" -f "$chart/examples/jetson-orin.yaml"
 helm template t "$chart" -f "$chart/examples/jetson-orin.yaml" >"$out/orin.yaml"
 hasnot default "runtimeClassName"
-has default "sizeLimit: 2560Mi"
+has default "sizeLimit: 1536Mi"
 # The example names its clients and its node.
 hasnot orin "ingress: []"
 has orin "app: my-client"

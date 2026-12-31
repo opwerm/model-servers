@@ -65,7 +65,7 @@ Changes in `1.9.6-r3`:
 - A file the server cannot read is answered 415 or 400, not 500, and so is a
   form field that is not a number (see [Use](#use)).
 - The decoded length of one upload is limited, and the chart's `/tmp` is larger:
-  2560 MiB, not 128 (see [Limits](#limits)).
+  1536 MiB, not 128 (see [Limits](#limits)).
 - The decoding of one file ends after 30 minutes of processor time.
 - `MALLOC_ARENA_MAX=2`: less memory is kept after long recordings
   ([`SETTINGS.md`](SETTINGS.md)).
@@ -112,10 +112,12 @@ after a gap are earlier than in a player, by the length of the gap.
   the clients.
 - One request at a time; the others wait.
 - `/health` says ok even if the voice detection model cannot be read.
-- **Decoded length.** The sound of one upload may be 1 GiB when decoded, about 9
-  hours (half that with `diarize`); a longer one is answered 413, and no part of
-  it is transcribed. The server flag is `--max-decoded-bytes`. Memory runs out
-  before that at the chart's limit: see
+- **Decoded length.** The image limits the decoded sound of one upload to
+  600000000 bytes, about 5 hours (half that with `diarize`); a longer one is
+  answered 413, and no part of it is transcribed. The number is chosen so that
+  this happens before the chart's memory of 2560 MiB runs out (computed, not
+  measured). To take longer ones, raise the memory limit,
+  `--max-decoded-bytes` and `tmpSizeLimit` together: see
   [`SETTINGS.md`](SETTINGS.md#the-limit-on-decoded-length).
 - The upload itself has no size limit; limit what clients send.
 - An upload and its decoded copy are in `/tmp` only while they are decoded, and
