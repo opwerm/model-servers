@@ -11,6 +11,10 @@ Helm chart.
 | [`gigaam/`](gigaam/README.md) | speech to text in 21 languages (GigaAM Multilingual v2, transcribe.cpp), on the processor, amd64 and arm64 | `ghcr.io/opwerm/gigaam-server` | `oci://ghcr.io/opwerm/charts/gigaam-server` |
 | [`gigaam/`](gigaam/README.md#on-the-gpu-of-a-jetson-orin), with CUDA | the same server with the encoder on the GPU of a Jetson Orin | `ghcr.io/opwerm/gigaam-server-cuda` | the chart of gigaam-server |
 
+The models selected for these servers are listed, pinned, in
+[`models/models.json`](models/models.json); `just model <name>` fetches one,
+converts it if needed and checks it: [`docs/models.md`](docs/models.md).
+
 **Licences.** The files of this repository are MIT, except those a server's
 `LICENSES/` names otherwise. The images are not: they hold
 programs and models under their own licences, and **the whisper-server,
