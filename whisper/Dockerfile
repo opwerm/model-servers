@@ -24,6 +24,13 @@ ARG CUDA_REPO=https://developer.download.nvidia.com/compute/cuda/repos/debian13/
 ARG CUDA_KEY_FILE=8793F200.pub
 ARG CUDA_SIGNER_FPR=02182E60104FCDC26EAE1B8597A5D4CB8793F200
 
+# The licences of NVIDIA's CCCL (Thrust, CUB, libcu++): open source, and code of
+# its headers is compiled into whisper-server, so they go into the image. The
+# text is the LICENSE of CCCL's release of the headers' version
+# (cuda-cccl 13.2.75 holds 3.2).
+ARG CCCL_LICENSE_URL=https://raw.githubusercontent.com/NVIDIA/cccl/v3.2.0/LICENSE
+ARG CCCL_LICENSE_SHA256=f96f51edda77fb9897de29d924d615e6bd153f4969db85fc6b7a22d7a624631e
+
 # Compile jobs. 4 jobs need up to 3.9 GB of memory.
 ARG JOBS=4
 
@@ -50,6 +57,14 @@ ARG FFMPEG_SHA256
 RUN curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
       -o /ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
  && echo "${FFMPEG_SHA256}  /ffmpeg.tar.xz" | sha256sum -c -
+
+FROM fetch AS cccl-licence
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ARG CCCL_LICENSE_URL
+ARG CCCL_LICENSE_SHA256
+RUN curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
+      -o /CCCL-LICENSE.txt "${CCCL_LICENSE_URL}" \
+ && echo "${CCCL_LICENSE_SHA256}  /CCCL-LICENSE.txt" | sha256sum -c -
 
 FROM fetch AS toolchain
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
@@ -231,10 +246,15 @@ COPY whisper/LICENSES/                                /licenses/
 COPY LICENSE                                          /licenses/model-servers-MIT.txt
 # NVIDIA's EULA as their package carries it (its `copyright` file).
 COPY --from=toolchain /nvidia-ref/licences/libcublas-13-2/usr/share/doc/libcublas-13-2/copyright /licenses/NVIDIA-CUDA-EULA.txt
+# The licences of CCCL.
+COPY --from=cccl-licence /CCCL-LICENSE.txt /licenses/
 # libcuda.so.1 is not here: the node's driver brings it. The nvidia runtime
 # injects nothing unless NVIDIA_VISIBLE_DEVICES is set.
+# MALLOC_ARENA_MAX: glibc otherwise gives the server's threads heaps of their
+# own, which keep freed memory (SETTINGS.md, "Memory").
 ENV LD_LIBRARY_PATH=/opt/cuda/lib \
-    NVIDIA_VISIBLE_DEVICES=all
+    NVIDIA_VISIBLE_DEVICES=all \
+    MALLOC_ARENA_MAX=2
 USER 65532:65532
 WORKDIR /tmp
 EXPOSE 8080
@@ -269,6 +289,7 @@ FROM toolchain AS gate
 COPY --from=final / /image/
 COPY scripts/check-libs.sh scripts/release-gate.sh /checks/
 RUN bash /checks/release-gate.sh /image /nvidia-ref \
+ && test -s /image/licenses/CCCL-LICENSE.txt \
  && bash /checks/check-libs.sh /image \
       /usr/local/bin/whisper-server /usr/local/bin/ffmpeg \
       /opt/cuda/lib/libcudart.so.13 /opt/cuda/lib/libcublas.so.13 /opt/cuda/lib/libcublasLt.so.13 \
