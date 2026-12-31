@@ -22,6 +22,20 @@ with the code.
 The engine chooses its code for the processor it runs on. Another kind of
 processor can give a slightly different answer, and then has another `build`.
 
+## On CUDA (`gigaam-server-cuda`)
+
+Everything above holds but for the engine: the same commit, built in
+[`Dockerfile.cuda`](Dockerfile.cuda) with `TRANSCRIBE_CUDA=ON` for compute
+capability 8.7, and with `TRANSCRIBE_GGML_BACKEND_DL=OFF`, so that without the
+node's driver nothing loads (as a module, ggml would leave CUDA out in silence).
+The encoder is on the graphics chip; the voice detector, the sound's features
+and the decoder are on the processor.
+
+Measured on a Jetson Orin NX, 2026-12-31: 4.4 s for one minute of speech, at
+most 1.6 GB for the container, one processor core busy (only the encoder is on
+the graphics chip). The memory limit is 2 GiB. Not measured: together with
+another model loaded.
+
 ## Speech that the model does not give back
 
 For some windows of 12 to 24 s of speech the model answers only "blank": no

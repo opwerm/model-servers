@@ -9,13 +9,16 @@ Helm chart.
 | [`layout/`](layout/README.md) | the blocks of a scanned page and their reading order (PP-DocLayoutV4), on the processor, amd64 and arm64 | `ghcr.io/opwerm/layout-server` | `oci://ghcr.io/opwerm/charts/layout-server` |
 | [`gate/`](gate/README.md) | several models that share one GPU (llama-swap, llama.cpp, whisper.cpp), for a Jetson Orin | `ghcr.io/opwerm/model-gate` | `oci://ghcr.io/opwerm/charts/model-gate` |
 | [`gigaam/`](gigaam/README.md) | speech to text in 21 languages (GigaAM Multilingual v2, transcribe.cpp), on the processor, amd64 and arm64 | `ghcr.io/opwerm/gigaam-server` | `oci://ghcr.io/opwerm/charts/gigaam-server` |
+| [`gigaam/`](gigaam/README.md#on-the-gpu-of-a-jetson-orin), with CUDA | the same server with the encoder on the GPU of a Jetson Orin; not released yet | `ghcr.io/opwerm/gigaam-server-cuda` | the chart of gigaam-server |
 
 **Licences.** The files of this repository are MIT, except those a server's
 `LICENSES/` names otherwise. The images are not: they hold
-programs and models under their own licences, and **the whisper-server and
-model-gate images hold NVIDIA libraries that are not open source**
+programs and models under their own licences, and **the whisper-server,
+model-gate and gigaam-server-cuda images hold NVIDIA libraries that are not
+open source**
 ([`whisper/LICENSES/NVIDIA.md`](whisper/LICENSES/NVIDIA.md),
-[`gate/LICENSES/NVIDIA.md`](gate/LICENSES/NVIDIA.md)). This project is not
+[`gate/LICENSES/NVIDIA.md`](gate/LICENSES/NVIDIA.md),
+[`gigaam/nvidia/LICENSES/NVIDIA.md`](gigaam/nvidia/LICENSES/NVIDIA.md)). This project is not
 affiliated with or endorsed by NVIDIA, OpenAI or the projects it builds.
 
 ## Releases
@@ -46,6 +49,9 @@ gigaam-server is released in the same way by a tag `gigaam/v<version>-r<n>`,
 with `<version>` in [`gigaam/VERSION`](gigaam/VERSION); one image tag holds
 amd64 and arm64. Check it with
 `oci://ghcr.io/opwerm/gigaam-server:v<version>-r<n>`.
+
+gigaam-server-cuda, arm64 only, has its own tag `gigaam-cuda/v<version>-r<n>`
+with the same version; none has been made yet.
 
 ## Working on it
 
