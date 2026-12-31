@@ -28,10 +28,9 @@
 # taken from its image are linked against this C library.
 ARG BASE_IMAGE=docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 ARG GO_IMAGE=docker.io/library/golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
-# PLACEHOLDER: whisper-server v1.9.6-r3 is not published. Put its digest here
-# when it is; with this one no build passes. An older image does not know
-# --max-decoded-bytes, which the start program gives.
-ARG WHISPER_IMAGE=ghcr.io/opwerm/whisper-server:v1.9.6-r3@sha256:0000000000000000000000000000000000000000000000000000000000000000
+# At least v1.9.6-r3: an older image does not know --max-decoded-bytes, which the
+# start program gives.
+ARG WHISPER_IMAGE=ghcr.io/opwerm/whisper-server:v1.9.6-r3@sha256:6bbab184fde0049b8f134d427ad19e90af536128116f5625f917391429ff6f22
 ARG GIGAAM_IMAGE=ghcr.io/opwerm/gigaam-server-cuda:v0.1.0-r1@sha256:1a0c9062c329e042c061665890fa63e3598dbca8adfd95fcbe5245b3722b1905
 
 # The same values as whisper/Dockerfile (scripts/lint.sh compares them). The
