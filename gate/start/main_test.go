@@ -190,6 +190,20 @@ func TestHostsDecodedLimit(t *testing.T) {
 	}
 }
 
+// whisper-server would read 1e9 as 1 and 600MB as 600.
+func TestDecodedLimitRefused(t *testing.T) {
+	h := newHost(t)
+	for _, value := range []string{"0", "-1", "abc", "1e9", "600MB", "99999999999999999999", ""} {
+		s := h.good()
+		model(s, 1)["args"] = args("-m", h.path("model.gguf"), "--max-decoded-bytes", value)
+		_, err := h.prepare(t, marshal(t, s))
+		const want = "model speech: argument --max-decoded-bytes: want a whole number of bytes above 0"
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%q: %v", value, err)
+		}
+	}
+}
+
 func TestWrites(t *testing.T) {
 	h := newHost(t)
 	s := h.good()
