@@ -52,7 +52,7 @@ jobs:
             pull_request)
               # The server's directory and what its build reads from the root.
               files=$(git diff --no-renames --name-only HEAD^1 HEAD)
-              if grep -qE '^(whisper/|\.dockerignore$|LICENSE$|scripts/(check-libs|release-gate)\.sh$)' <<<"$files"; then
+              if grep -qE '^(whisper/|\.dockerignore$|LICENSE$|scripts/(check-libs|release-gate|debian-sources)\.sh$)' <<<"$files"; then
                 build=true
               fi
               if grep -qE '^(layout/|\.dockerignore$|LICENSE$)' <<<"$files"; then

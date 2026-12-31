@@ -22,8 +22,9 @@ affiliated with or endorsed by NVIDIA, OpenAI or the projects it builds.
 
 Each server is released on its own, by a tag on `master`:
 `git tag whisper/v1.9.6-r2 && git push origin whisper/v1.9.6-r2`. The release
-has the image, the chart, the SBOMs, the sources of the LGPL parts, the build
-recipe and `SHA256SUMS`. Image tags never change; a rebuild is `-r<n+1>`.
+has the image, the chart, the SBOMs, the sources of FFmpeg and of every Debian
+package in the image, the build recipe and `SHA256SUMS`. Image tags never
+change; a rebuild is `-r<n+1>`.
 
 Check what you downloaded:
 
