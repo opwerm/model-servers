@@ -37,11 +37,12 @@ resources:
     memory: 2560Mi
 
 # /tmp holds one upload and its decoded copy, and is the only place the server
-# can write. The image limits the decoded copy to 1 GiB (--max-decoded-bytes,
-# set through args); this is room for that, a WAV upload as large, and the last
-# block that the decoder writes past the limit. With less than the limit and its
-# upload need, Kubernetes evicts the pod instead of the server answering 413.
-tmpSizeLimit: 2560Mi
+# can write. The image limits the decoded copy to 600000000 bytes
+# (--max-decoded-bytes, about 5 hours); this is room for that, a WAV upload as
+# large, and the last block that the decoder writes past the limit. With less
+# than the limit and its upload need, Kubernetes evicts the pod instead of the
+# server answering 413.
+tmpSizeLimit: 1536Mi
 
 service:
   type: ClusterIP

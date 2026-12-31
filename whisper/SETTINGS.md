@@ -2,7 +2,8 @@
 
 The command in the image: `--language auto`, voice detection on
 (`--vad -vt 0.3 -vp 300 -vsd 500`), `-mc 0`, `-t 1`,
-`--no-language-probabilities`, `--convert` with `/tmp`.
+`--no-language-probabilities`, `--convert` with `/tmp`,
+`--max-decoded-bytes 600000000`.
 
 | setting | why |
 |---|---|
@@ -98,18 +99,19 @@ memory of a process is, on the node, in
 ## The limit on decoded length
 
 `--convert` writes a copy of the upload to `/tmp` as 16 kHz, 16 bit, mono:
-about 110 MiB for an hour (computed, not measured). That copy may be
-1073741824 bytes (1 GiB, about 9 hours; half that with `diarize`, which keeps
-two channels). A longer recording is answered 413; nothing of it is
-transcribed. A file of exactly the limit is read.
+about 110 MiB for an hour (computed, not measured). The image sets
+`--max-decoded-bytes 600000000`: that copy may be about 5 hours long (half that
+with `diarize`, which keeps two channels). A longer recording is answered 413;
+nothing of it is transcribed. A file of exactly the limit is read. Without the
+flag the server's own default is 1 GiB.
 
-To change it, give `--max-decoded-bytes` in the chart's `args`, which replaces
-all of the image's flags, so copy the others from the `Dockerfile`. Change
-`tmpSizeLimit` with it: `/tmp` holds the upload and the copy (2560 MiB by
-default), and over that Kubernetes evicts the pod.
+The number is chosen so that a longer recording is answered 413 before the
+chart's memory of 2560 MiB runs out. It is computed from the numbers above, not
+measured. An upload is held in memory as well, so a large one, as an hours-long
+WAV is, needs more than those numbers say.
 
-**The default is more than the chart's memory holds.** By the numbers above, a
-recording of over about 6 hours needs more than 2560 MiB, and the pod is killed
-before the limit on decoded length is reached. That is computed, not measured.
-For such recordings raise the memory limit; to be answered 413 instead, lower
-`--max-decoded-bytes` (600000000 is about 5 hours).
+To take longer recordings, raise together the memory limit,
+`--max-decoded-bytes` and `tmpSizeLimit` (`/tmp` holds the upload and the copy,
+1536 MiB by default; over that Kubernetes evicts the pod). The flag is given in
+the chart's `args`, which replaces all of the image's flags, so copy the others
+from the `Dockerfile`.
