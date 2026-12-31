@@ -12,7 +12,8 @@ The image holds no model but gigaam-server's voice detector. The host mounts the
 settings: which models there are, how much memory each needs, and which may be
 there at the same time. Every field: [`SETTINGS.md`](SETTINGS.md).
 
-**The image has not been run on a GPU yet.**
+The image has run on a Jetson Orin: speech, embedding, reranking and photo models,
+one after the other. A long run of many hours has not been tried yet.
 
 ## What it does, and what not
 

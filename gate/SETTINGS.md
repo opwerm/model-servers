@@ -100,8 +100,8 @@ the engines.
 ## The gigaam engine
 
 gigaam-server ([`../gigaam/README.md`](../gigaam/README.md)) with the encoder
-on the GPU, for `POST /v1/audio/transcriptions`. **It has not run on a GPU as
-this image.**
+on the GPU, for `POST /v1/audio/transcriptions`. It has run on a Jetson
+Orin, by turns with the other models.
 
 | | |
 |---|---|
