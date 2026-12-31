@@ -26,6 +26,24 @@ image have not been measured.** A short clip took 1.8 to 1.9 s, 60 s of audio
 
 Two requests at once are served one after the other.
 
+## Files that give only a part
+
+Some Ogg files are several recordings put one after the other (a chained Ogg,
+as `cat a.ogg b.ogg` makes). **If the codec, the number of channels or the
+sample rate changes on the way, only the first part is read**, and the answer
+is 200 with no sign of it. With the same codec, channels and rate the parts are
+read one after the other. 1.9.6-r2 does the same. Send such parts as files of
+their own.
+
+## The time limit of the decoder
+
+ffmpeg is given 30 minutes of processor time for one file (`-timelimit 1800`);
+over that the request is answered 400. Requests are served one after the other,
+so a file must not hold the server for ever. Three hours of sound (stereo,
+48 kHz) took 30 to 45 s of processor time on an x86 machine, measured on
+31 December 2026 with Opus, Vorbis, MP3 and AAC; on the Orin it has not been
+measured. The limit does not cover the time of the model.
+
 ## This image: speed and memory
 
 Chart 1.9.6-r2 on the same kind of board, 26 December 2026: 30 s of Dutch took
