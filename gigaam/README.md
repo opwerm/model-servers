@@ -139,7 +139,7 @@ It never goes to the processor instead:
 - an error inside CUDA itself ends the process at once, in ggml: the client sees
   a closed connection.
 
-**Tested on a Jetson Orin Nano Super** (JetPack 7.2): the texts are right, and
+**Tested on an NVIDIA Jetson Orin Nano Super (8 GB)** (JetPack 7.2): the texts are right, and
 without the graphics chip it refuses to start.
 
 **No figures of this image are given here yet.** A trial build with the same
