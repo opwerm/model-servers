@@ -119,8 +119,11 @@ it is worked on.
 capability 8.7), arm64 only. It is the same server, with the same pieces and the
 same guard; the image starts it with [`cuda.py`](cuda.py), which puts the model
 on CUDA. Only the encoder is on the graphics chip: the voice detector, the
-sound's features and the decoder run on the processor. **It is not released
-yet.** It holds three NVIDIA libraries that are not open source:
+sound's features and the decoder run on the processor. The image is
+`ghcr.io/opwerm/gigaam-server-cuda:v<version>-r<n>`; check it with
+`oci://ghcr.io/opwerm/gigaam-server-cuda:v<version>-r<n>`, as the
+[README](../README.md#releases) of the repository says. It holds three NVIDIA
+libraries that are not open source:
 [`nvidia/LICENSES/NVIDIA.md`](nvidia/LICENSES/NVIDIA.md).
 
 It never goes to the processor instead:
@@ -166,12 +169,8 @@ A tag `gigaam-cuda/v<version>-r<n>` starts
 [`release-gigaam-cuda.yaml`](../.github/workflows/release-gigaam-cuda.yaml). It
 publishes the image and a values file with its tag and digest, not a chart: the
 chart is that of a `gigaam/v...` release. With them go the FFmpeg source, the
-sources of every Debian package in the image and the build recipe.
-
-**After the first release, make the package public.** A new package on GitHub's
-registry starts private. Set `gigaam-server-cuda` to public in the package's
-settings: until then nobody can pull it, and neither can the build of
-[model-gate](../gate/README.md), which takes gigaam-server from it.
+sources of every Debian package in the image and the build recipe. The build of
+[model-gate](../gate/README.md) takes gigaam-server from the released image.
 
 ## With atoom
 
