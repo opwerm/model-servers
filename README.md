@@ -9,7 +9,7 @@ Helm chart.
 | [`layout/`](layout/README.md) | the blocks of a scanned page and their reading order (PP-DocLayoutV4), on the processor, amd64 and arm64 | `ghcr.io/opwerm/layout-server` | `oci://ghcr.io/opwerm/charts/layout-server` |
 | [`gate/`](gate/README.md) | several models that share one GPU (llama-swap, llama.cpp, whisper.cpp, gigaam-server), for a Jetson Orin | `ghcr.io/opwerm/model-gate` | `oci://ghcr.io/opwerm/charts/model-gate` |
 | [`gigaam/`](gigaam/README.md) | speech to text in 21 languages (GigaAM Multilingual v2, transcribe.cpp), on the processor, amd64 and arm64 | `ghcr.io/opwerm/gigaam-server` | `oci://ghcr.io/opwerm/charts/gigaam-server` |
-| [`gigaam/`](gigaam/README.md#on-the-gpu-of-a-jetson-orin), with CUDA | the same server with the encoder on the GPU of a Jetson Orin; not released yet | `ghcr.io/opwerm/gigaam-server-cuda` | the chart of gigaam-server |
+| [`gigaam/`](gigaam/README.md#on-the-gpu-of-a-jetson-orin), with CUDA | the same server with the encoder on the GPU of a Jetson Orin | `ghcr.io/opwerm/gigaam-server-cuda` | the chart of gigaam-server |
 
 **Licences.** The files of this repository are MIT, except those a server's
 `LICENSES/` names otherwise. The images are not: they hold
@@ -53,8 +53,9 @@ with `<version>` in [`gigaam/VERSION`](gigaam/VERSION); one image tag holds
 amd64 and arm64. Check it with
 `oci://ghcr.io/opwerm/gigaam-server:v<version>-r<n>`.
 
-gigaam-server-cuda, arm64 only, has its own tag `gigaam-cuda/v<version>-r<n>`
-with the same version; none has been made yet.
+gigaam-server-cuda is released in the same way by a tag of its own,
+`gigaam-cuda/v<version>-r<n>`, with the same version; arm64 only. Check it with
+`oci://ghcr.io/opwerm/gigaam-server-cuda:v<version>-r<n>`.
 
 ## Working on it
 
