@@ -22,7 +22,7 @@
     {
       "name": "silero-vad",
       "for": "voice activity detection",
-      "boards": ["orin", "rk1"],
+      "boards": ["orin"],
       "servers": ["whisper", "gigaam"],
       "form": "ggml, as published",
       "licence": {
@@ -43,7 +43,7 @@
     {
       "name": "gigaam-multilingual-v2",
       "for": "speech to text",
-      "boards": ["orin", "rk1"],
+      "boards": ["orin"],
       "servers": ["gigaam"],
       "form": "GGUF Q8_0, as published",
       "licence": {
@@ -80,7 +80,7 @@
     {
       "name": "qwen3-vl-2b",
       "for": "questions about pictures",
-      "boards": ["orin"],
+      "boards": ["orin", "rk1"],
       "servers": ["gate"],
       "form": "GGUF Q4_K_M with its Q8_0 picture part, as published",
       "licence": {
