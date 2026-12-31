@@ -86,6 +86,29 @@ jobs:
             echo "::error::release $tag is not of the image in gate/Dockerfile"
             exit 1
           }
+      # The same for gigaam-server, from a released gigaam-server-cuda image.
+      - name: The release of the GigaAM image that the build takes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref=$(sed -n 's/^ARG GIGAAM_IMAGE=//p' gate/Dockerfile)
+          [[ $ref == *@sha256:* ]] || {
+            echo "::error::ARG GIGAAM_IMAGE in gate/Dockerfile has no digest"
+            exit 1
+          }
+          tag=${ref%@*}
+          tag=gigaam-cuda/${tag##*:}
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir gigaam-release \
+            --pattern image.txt --pattern '*.built.cdx.json' --pattern '*.recipe.tar.gz'
+          for f in gigaam-release/*; do
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-gigaam-cuda.yaml" \
+              --source-ref "refs/tags/$tag"
+          done
+          grep -qxF "$ref" gigaam-release/image.txt || {
+            echo "::error::release $tag is not of the image in gate/Dockerfile"
+            exit 1
+          }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: gate/start/go.mod
@@ -115,12 +138,15 @@ jobs:
           mkdir -p "$files"
           sh scripts/oci-sbom.sh dist/image.oci.tar "$files/model-gate-$RELEASE.debian.spdx.json"
           sh scripts/sbom-gate.sh "$RELEASE" whisper-release/*.built.cdx.json \
-            >"$files/model-gate-$RELEASE.built.cdx.json"
+            gigaam-release/*.built.cdx.json >"$files/model-gate-$RELEASE.built.cdx.json"
           cp source/ffmpeg/ffmpeg.tar.xz "$files/ffmpeg-$(sed -n 's/^ARG FFMPEG_VERSION=//p' gate/Dockerfile).tar.xz"
-          tar -C source -czf "$files/glibc-debian-source.tar.gz" glibc
+          # Every Debian package of the image. Packed already: no compression.
+          tar -C source -cf "$files/debian-sources.tar" debian
           tar -C source -czf "$files/model-gate-$RELEASE.recipe.tar.gz" recipe
           # How whisper-server and ffmpeg were built.
           cp whisper-release/*.recipe.tar.gz "$files/"
+          # How gigaam-server was built.
+          cp gigaam-release/*.recipe.tar.gz "$files/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -187,17 +213,19 @@ jobs:
           if [ "$DRAFT" = none ]; then
             cat >notes.md <<EOF
           model-gate: several models that share one GPU (llama-swap, llama.cpp,
-          whisper.cpp), with CUDA for a Jetson Orin with JetPack 7.2 (arm64). The
-          image holds no model.
+          whisper.cpp, gigaam-server), with CUDA for a Jetson Orin with JetPack 7.2
+          (arm64). The image holds no model but the voice detector of gigaam-server.
 
           Image: \`$IMAGE:$RELEASE\`
           Chart: \`oci://$CHARTS/model-gate\`, \`--version ${RELEASE#v}\`
 
           **The image holds NVIDIA files that are not open source** (libcudart,
           libcublas, libcublasLt), under the NVIDIA CUDA Toolkit EULA: see NVIDIA.md.
-          Sources of the LGPL parts and the build recipes are attached; the one
-          named whisper-server is how whisper-server and ffmpeg, taken from that
-          released image, were built.
+          The sources of FFmpeg and of every Debian package in the image, and
+          the build recipes, are attached; the recipe named whisper-server is
+          how whisper-server and ffmpeg, taken from that released image, were
+          built, and the one named gigaam-server-cuda how gigaam-server and its
+          own ffmpeg were.
           EOF
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
               --title "$GITHUB_REF_NAME" --notes-file notes.md

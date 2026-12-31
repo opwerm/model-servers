@@ -21,7 +21,7 @@ The points below are a summary. The agreement itself is what binds.
 
 | agreement | condition | here |
 |---|---|---|
-| 1.1.2 | the files are part of an application with material functionality of its own | they are used by the two model servers, `llama-server` and `whisper-server` |
+| 1.1.2 | the files are part of an application with material functionality of its own | they are used by the three model servers, `llama-server`, `whisper-server` and gigaam-server |
 | 1.1.2 | they are only accessed by that application | do not load them from anything else |
 | 1.1.2 | unmodified object files | they are copied byte for byte: not stripped, not patched. The build fails if a sum differs from the file in NVIDIA's package |
 | 1.2 | no reverse engineering, no removing of notices | nothing is changed |
@@ -39,5 +39,7 @@ distributor to notify NVIDIA.
 ## What is not in the image
 
 `libcuda.so.1`, the driver, comes from your machine (NVIDIA's container
-runtime puts it in). Nothing else of the toolkit is in the image, and none of
-NVIDIA's container images is used to build or run it.
+runtime puts it in). No other file of the toolkit is in the image, and none of
+NVIDIA's container images is used to build or run it. Code of NVIDIA's Thrust,
+CUB and libcu++ (CCCL), which are open source, is compiled into the programs:
+`CCCL-LICENSE.txt`.

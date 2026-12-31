@@ -3,11 +3,12 @@
 One address for several models that share one GPU. A request names a model; the
 gate starts that model, stops one that is in the way after its work is done, and
 passes the request on. It is [llama-swap](https://github.com/mostlygeek/llama-swap)
-in front of `llama-server` ([llama.cpp](https://github.com/ggml-org/llama.cpp))
-and `whisper-server` ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)),
-with CUDA for a Jetson Orin with JetPack 7.2.
+in front of `llama-server` ([llama.cpp](https://github.com/ggml-org/llama.cpp)),
+`whisper-server` ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)) and
+[gigaam-server](../gigaam/README.md), with CUDA for a Jetson Orin with JetPack
+7.2.
 
-The image holds no model. The host mounts the model files and writes the
+The image holds no model but gigaam-server's voice detector. The host mounts the model files and writes the
 settings: which models there are, how much memory each needs, and which may be
 there at the same time. Every field: [`SETTINGS.md`](SETTINGS.md).
 
@@ -37,7 +38,7 @@ there at the same time. Every field: [`SETTINGS.md`](SETTINGS.md).
 | path | for |
 |---|---|
 | `POST /v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, ... | llama models, the model named in the body |
-| `POST /v1/audio/transcriptions` | whisper models, `model` as a field of the form |
+| `POST /v1/audio/transcriptions` | whisper and gigaam models, `model` as a field of the form |
 | `GET /v1/models` | the names |
 | `/upstream/<model>/...` | the engine's own API, only for the second key and the models marked `upstream` |
 | `GET /health` | no key; starts no model |
@@ -106,10 +107,12 @@ available, and does not start the model if not
 A tag `gate/v<version>-r<n>` on a commit of `master`, with
 `<version>` as in [`VERSION`](VERSION), starts
 [`release-model-gate.yaml`](../.github/workflows/release-model-gate.yaml):
-`git tag gate/v0.1.0-r1 && git push origin gate/v0.1.0-r1`. On an arm64 runner
-it checks the release of the whisper image that the build takes, tests and
-builds the image, and publishes it with the chart, the SBOMs, the sources of the
-LGPL parts, the build recipes (this one's and that whisper release's) and
+`git tag gate/v0.2.0-r1 && git push origin gate/v0.2.0-r1`. The releases of
+whisper-server and gigaam-server-cuda that the image takes its parts from come
+first, and `gate/Dockerfile` names both by digest. On an arm64 runner the
+workflow checks those two releases, tests and builds the image, and publishes it
+with the chart, the SBOMs, the sources of FFmpeg and of every Debian package
+in the image, the build recipes (this one's and those two releases') and
 `SHA256SUMS`, with attestations; how to check them is in the
 [README](../README.md#releases) of the repository. Image tags never change; a
 rebuild is `-r<n+1>`, and a change of the gate raises `VERSION`.
@@ -123,8 +126,9 @@ needs Go, and Docker to build llama-swap as the image does.
 `just smoke-gate` builds the image and runs its checks. It needs a native arm64
 builder. `whisper-server`, `ffmpeg` and NVIDIA's libraries are not built again:
 they are copied from this repository's released `whisper-server` image, by
-digest. `llama-server` and llama-swap are built from pinned commits, llama-swap
-without its web page.
+digest, and gigaam-server from its released `gigaam-server-cuda` image, by
+digest too. `llama-server` and llama-swap are built from pinned commits,
+llama-swap without its web page.
 
 Licences of everything in the image: [`LICENSES/`](LICENSES/README.md). **The
 image holds NVIDIA libraries that are not open source**

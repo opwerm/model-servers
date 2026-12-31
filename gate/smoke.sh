@@ -1,7 +1,8 @@
 #!/bin/bash
 # The checks that need the image's own user. It runs inside the `smoke` stage of
-# the Dockerfile. It starts the gate and asks for its health; no engine starts
-# and none of NVIDIA's libraries is loaded.
+# the Dockerfile. It starts the gate and asks for its health, and at the end
+# (smoke-gigaam.sh) asks a gigaam model, whose engine cannot load here. No
+# code of NVIDIA's runs.
 set -euo pipefail
 
 fail() { echo "smoke: FAIL: $*" >&2; exit 1; }
@@ -72,5 +73,14 @@ case $answer in
 	;;
 esac
 rm -rf /tmp/gate /tmp/gate.log /tmp/key /tmp/example.gguf /tmp/settings.json
+
+expect /opt/gigaam/cuda.py 644
+expect /opt/gigaam/server.py 644
+expect /opt/gigaam/ffmpeg 755
+for f in CCCL-LICENSE.txt transcribe.cpp-MIT.txt ggml-MIT.txt GigaAM-MIT.txt; do
+	[ -s "/licenses/$f" ] || fail "licence text /licenses/$f is missing"
+done
+
+bash /smoke/smoke-gigaam.sh
 
 echo "smoke: all passed"

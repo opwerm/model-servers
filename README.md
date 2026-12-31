@@ -7,7 +7,7 @@ Helm chart.
 |---|---|---|---|
 | [`whisper/`](whisper/README.md) | speech to text (whisper.cpp) with CUDA, for a Jetson Orin | `ghcr.io/opwerm/whisper-server` | `oci://ghcr.io/opwerm/charts/whisper-server` |
 | [`layout/`](layout/README.md) | the blocks of a scanned page and their reading order (PP-DocLayoutV4), on the processor, amd64 and arm64 | `ghcr.io/opwerm/layout-server` | `oci://ghcr.io/opwerm/charts/layout-server` |
-| [`gate/`](gate/README.md) | several models that share one GPU (llama-swap, llama.cpp, whisper.cpp), for a Jetson Orin | `ghcr.io/opwerm/model-gate` | `oci://ghcr.io/opwerm/charts/model-gate` |
+| [`gate/`](gate/README.md) | several models that share one GPU (llama-swap, llama.cpp, whisper.cpp, gigaam-server), for a Jetson Orin | `ghcr.io/opwerm/model-gate` | `oci://ghcr.io/opwerm/charts/model-gate` |
 | [`gigaam/`](gigaam/README.md) | speech to text in 21 languages (GigaAM Multilingual v2, transcribe.cpp), on the processor, amd64 and arm64 | `ghcr.io/opwerm/gigaam-server` | `oci://ghcr.io/opwerm/charts/gigaam-server` |
 | [`gigaam/`](gigaam/README.md#on-the-gpu-of-a-jetson-orin), with CUDA | the same server with the encoder on the GPU of a Jetson Orin; not released yet | `ghcr.io/opwerm/gigaam-server-cuda` | the chart of gigaam-server |
 

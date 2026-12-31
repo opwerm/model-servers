@@ -22,6 +22,9 @@ var (
 	host, port    = "127.0.0.1", ""
 	load, work    time.Duration
 	fail          bool
+	// How long it takes to go at SIGTERM, and whether it goes at all.
+	stopTime   time.Duration
+	ignoreTerm bool
 )
 
 // What the stand-in does is in its "model file": gate-start passes on only
@@ -29,7 +32,7 @@ var (
 func parse(args []string) {
 	for i := 0; i+1 < len(args); i++ {
 		switch args[i] {
-		case "-m":
+		case "-m", "--model":
 			raw, err := os.ReadFile(args[i+1])
 			if err != nil {
 				panic(err)
@@ -38,12 +41,20 @@ func parse(args []string) {
 				Name, Log      string
 				LoadMS, WorkMS int
 				FailToLoad     bool
+				StopMS         int
+				IgnoreTerm     bool
 			}
 			if err := json.Unmarshal(raw, &m); err != nil {
 				panic(err)
 			}
 			name, logPath, fail = m.Name, m.Log, m.FailToLoad
 			load, work = time.Duration(m.LoadMS)*time.Millisecond, time.Duration(m.WorkMS)*time.Millisecond
+			stopTime, ignoreTerm = time.Duration(m.StopMS)*time.Millisecond, m.IgnoreTerm
+		case "--listen": // gigaam-server's
+			var err error
+			if host, port, err = net.SplitHostPort(args[i+1]); err != nil {
+				panic(err)
+			}
 		case "--host":
 			host = args[i+1]
 		case "--port":
@@ -76,6 +87,13 @@ func main() {
 	go func() {
 		<-term
 		event("term")
+		if ignoreTerm {
+			return
+		}
+		time.Sleep(stopTime)
+		if stopTime > 0 {
+			event("gone")
+		}
 		os.Exit(0)
 	}()
 
@@ -95,8 +113,12 @@ func main() {
 		time.Sleep(work)
 		isJSON := strings.HasPrefix(r.Header.Get("Content-Type"), "application/json")
 		var ask struct {
-			Hold string
-			Die  bool
+			Hold  string
+			Die   bool
+			Abort bool
+			// Answer 500, then end with this code after ExitAfterMS: what
+			// gigaam-server does after an error of its engine.
+			Exit, ExitAfterMS int
 		}
 		if isJSON {
 			json.Unmarshal(body, &ask)
@@ -112,10 +134,25 @@ func main() {
 			event("die")
 			os.Exit(3)
 		}
+		if ask.Abort { // as a failed check inside ggml does
+			event("die")
+			syscall.Kill(os.Getpid(), syscall.SIGKILL)
+			select {}
+		}
+		if ask.Exit != 0 {
+			w.Header().Set("Connection", "close")
+			w.Header().Set("Content-Length", "18")
+			w.WriteHeader(http.StatusInternalServerError)
+			io.WriteString(w, `{"error":"failed"}`)
+			w.(http.Flusher).Flush()
+			time.Sleep(time.Duration(ask.ExitAfterMS) * time.Millisecond)
+			event("die")
+			os.Exit(ask.Exit)
+		}
 		event("end")
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"served":%q,"pid":%d,"method":%q,"path":%q,"bytes":%d,"sha256":"%x"}`,
-			name, os.Getpid(), r.Method, r.URL.Path, len(body), sha256.Sum256(body))
+		fmt.Fprintf(w, `{"served":%q,"pid":%d,"method":%q,"path":%q,"bytes":%d,"sha256":"%x","arena":%q}`,
+			name, os.Getpid(), r.Method, r.URL.Path, len(body), sha256.Sum256(body), os.Getenv("MALLOC_ARENA_MAX"))
 	})
 	l, err := net.Listen("tcp", net.JoinHostPort(host, port))
 	if err != nil {

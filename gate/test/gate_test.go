@@ -66,6 +66,11 @@ type opts struct {
 	minFreeMiB   int  // "min_free_mib"; the meminfo file is <dir>/meminfo
 	availableMiB int  // what that file says
 	memoryOfB    int  // instead of 100
+	// c is a gigaam model instead of a whisper one.
+	gigaam     bool
+	failC      bool // c ends while it loads
+	stopMSOfC  int  // c takes this long to go at SIGTERM
+	ignoreTerm bool // c does not go at SIGTERM
 }
 
 type gate struct {
@@ -134,6 +139,9 @@ func start(t *testing.T, o opts) *gate {
 				does["LoadMS"] = o.loadMSOfB
 			}
 		}
+		if n == "c" {
+			does["FailToLoad"], does["StopMS"], does["IgnoreTerm"] = o.failC, o.stopMSOfC, o.ignoreTerm
+		}
 		raw, err := json.Marshal(does)
 		if err != nil {
 			t.Fatal(err)
@@ -142,6 +150,9 @@ func start(t *testing.T, o opts) *gate {
 		engine := "llama"
 		if n == "c" {
 			engine = "whisper"
+			if o.gigaam {
+				engine, args[0] = "gigaam", "--model"
+			}
 		}
 		memory := 100
 		if n == "b" && o.memoryOfB > 0 {
@@ -171,6 +182,8 @@ func start(t *testing.T, o opts) *gate {
 	g.cmd = exec.Command(startBin, "-settings", write("settings.json", string(settings)),
 		"-dir", filepath.Join(dir, "conf"), "-llama-swap", os.Getenv("LLAMA_SWAP"),
 		"-llama-server", engineBin, "-whisper-server", engineBin,
+		// The stand-in skips what would be the Python script.
+		"-python", engineBin, "-gigaam-server", engineBin, "-gigaam-ffmpeg", engineBin, "-gigaam-vad", engineBin,
 		"-meminfo", write("meminfo", fmt.Sprintf("MemAvailable: %d kB\n", o.availableMiB*1024)),
 		"-start-port", strconv.Itoa(enginePorts(t)))
 	g.cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
@@ -240,6 +253,7 @@ type answer struct {
 	err        error
 	took       time.Duration
 	sha256     string
+	arena      string // the engine's MALLOC_ARENA_MAX
 }
 
 func (g *gate) send(ctx context.Context, method, path, token, contentType string, body []byte) answer {
@@ -264,11 +278,12 @@ func (g *gate) send(ctx context.Context, method, path, token, contentType string
 	}
 	raw, err := io.ReadAll(res.Body)
 	var out struct {
-		Served, Path, SHA256 string
-		Pid                  int
+		Served, Path, SHA256, Arena string
+		Pid                         int
 	}
 	json.Unmarshal(raw, &out)
 	return answer{status: res.StatusCode, served: out.Served, pid: out.Pid, path: out.Path, sha256: out.SHA256,
+		arena:      out.Arena,
 		retryAfter: res.Header.Get("Retry-After"), err: err, took: time.Since(t0)}
 }
 
