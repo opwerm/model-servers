@@ -1,0 +1,315 @@
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+#
+# gigaam-server-cuda: gigaam-server with the model's encoder on the GPU of a
+# Jetson Orin (CUDA 13.2, JetPack 7.2). arm64 only, cross-compiled: build it on
+# amd64 with `--platform linux/arm64` (the runtime stage runs under QEMU). The
+# build context is the root of the repository.
+#
+# Targets:
+#   image    the server with its models (the default, the last stage)
+#   smoke    the same plus the checks; the build fails if one fails
+#   no-gpu-test  the start on an engine without CUDA; part of smoke
+#   source   the sources of the LGPL parts and the recipe, for a release
+#
+# The image holds files of NVIDIA that are not open source: see
+# gigaam/nvidia/LICENSES/NVIDIA.md. Nothing of NVIDIA's runs on the build
+# machine except the compile tools, and no NVIDIA file is stripped or patched.
+
+# Build and runtime use the same Debian, so the C library is the same.
+ARG BASE_IMAGE=docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+
+# NVIDIA's apt repositories for Debian 13. Each package is named with its
+# SHA-256 in gigaam/nvidia/packages.sha256: the compiler for amd64 (x86_64), the
+# arm64 (sbsa) files it links against (cross-linux-sbsa), and the arm64 packages
+# that hold the three libraries in the image (sbsa), the same as whisper's.
+ARG CUDA_BASE=https://developer.download.nvidia.com/compute/cuda/repos/debian13
+
+# Compile jobs.
+ARG JOBS=4
+
+# The same pins as gigaam/Dockerfile; scripts/test-gigaam-copies.sh holds them
+# together.
+ARG MODEL_REV=900498822f139362454a97a487a9e9778ca57b01
+ARG MODEL_SHA256=7918692c4479aef98a73df426df7d0487919676880f5ce667d8c484413cfaf03
+ARG VAD_REV=9ffd54a1e1ee413ddf265af9913beaf518d1639b
+ARG VAD_SHA256=2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987
+# renovate: datasource=github-tags depName=FFmpeg/FFmpeg extractVersion=^n(?<version>.+)$
+ARG FFMPEG_VERSION=8.1.4
+# Signature checked by hand against key FCF986EA15E6E293A5644F10B4322F04D67658D8.
+ARG FFMPEG_SHA256=8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+
+FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS fetch
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates curl git xz-utils \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM fetch AS model
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ARG MODEL_REV
+ARG MODEL_SHA256
+ARG VAD_REV
+ARG VAD_SHA256
+RUN mkdir -m 0755 /models \
+ && curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
+      -o /models/model.gguf "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/${MODEL_REV}/gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf" \
+ && echo "${MODEL_SHA256}  /models/model.gguf" | sha256sum -c - \
+ && curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
+      -o /models/vad.bin "https://huggingface.co/ggml-org/whisper-vad/resolve/${VAD_REV}/ggml-silero-v6.2.0.bin" \
+ && echo "${VAD_SHA256}  /models/vad.bin" | sha256sum -c - \
+ && chmod 0444 /models/model.gguf /models/vad.bin
+
+FROM fetch AS ffmpeg-source
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ARG FFMPEG_VERSION
+ARG FFMPEG_SHA256
+RUN curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
+      -o /ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
+ && echo "${FFMPEG_SHA256}  /ffmpeg.tar.xz" | sha256sum -c -
+
+# The compilers. Besides the toolkit, this records what NVIDIA's packages hold,
+# for the release gate: /nvidia-ref/all.sha256 (every file of every package) and
+# the three libraries that may be in the image, kept in /nvidia-lib. It also
+# copies the licence texts for the image.
+FROM fetch AS toolchain
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ARG CUDA_BASE
+COPY gigaam/nvidia/packages.sha256 /cuda/packages.sha256
+WORKDIR /cuda
+# hadolint ignore=DL3003
+RUN test "$(dpkg --print-architecture)" = amd64 || { echo "gigaam-server-cuda is built on amd64" >&2; exit 1; } \
+ && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends build-essential crossbuild-essential-arm64 cmake ninja-build pkg-config \
+ && mkdir x86_64 cross-linux-sbsa sbsa \
+ && while read -r _ file; do \
+      curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 -o "$file" "${CUDA_BASE}/${file}"; \
+    done <packages.sha256 \
+ && sha256sum --strict -c packages.sha256 \
+ && mkdir -p /nvidia-ref/licences /nvidia-lib /tmp/x \
+ && for deb in */*.deb; do \
+      into="/tmp/x/${deb%%_*}"; \
+      mkdir -p "$into"; \
+      dpkg-deb -x "$deb" "$into"; \
+    done \
+ && find /tmp/x -type f -size +4k -exec sha256sum {} + | sed 's| /tmp/x/| |' >/nvidia-ref/all.sha256 \
+ && for lib in libcudart libcublas libcublasLt; do \
+      found="$(find /tmp/x/sbsa -type f -name "${lib}.so.*")"; \
+      test "$(wc -w <<<"$found")" = 1; \
+      cp "$found" "/nvidia-lib/${lib}.so.13"; \
+      echo "$(sha256sum "$found" | cut -d' ' -f1)  ${lib}.so.13"; \
+    done >/nvidia-ref/shipped.sha256 \
+ && cp /tmp/x/sbsa/libcublas-13-2/usr/share/doc/libcublas-13-2/copyright /nvidia-ref/licences/NVIDIA-CUDA-EULA.txt \
+ && rm -rf /tmp/x \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ./x86_64/*.deb ./cross-linux-sbsa/*.deb \
+ && rm -rf /cuda/x86_64 /cuda/cross-linux-sbsa /cuda/sbsa /var/lib/apt/lists/*
+ENV PATH=/usr/local/cuda/bin:$PATH
+
+# The same decoder as the processor image's, for arm64.
+FROM toolchain AS ffmpeg
+ARG JOBS
+COPY --from=ffmpeg-source /ffmpeg.tar.xz /src/ffmpeg.tar.xz
+WORKDIR /src
+RUN tar -xJf ffmpeg.tar.xz --strip-components=1 \
+ && ./configure \
+      --enable-cross-compile --cross-prefix=aarch64-linux-gnu- --arch=aarch64 --target-os=linux --pkg-config=pkg-config \
+      --disable-everything --disable-autodetect --disable-network \
+      --disable-doc --disable-debug --disable-ffplay --disable-ffprobe \
+      --disable-avdevice --disable-swscale --disable-x86asm \
+      --enable-protocol=file \
+      --enable-demuxer=ogg,flac,mp3,wav,mov,matroska \
+      --enable-parser=opus,vorbis,mpegaudio,flac,aac \
+      --enable-decoder=opus,vorbis,mp3float,flac,aac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
+      --enable-encoder=pcm_f32le --enable-muxer=pcm_f32le \
+      --enable-filter=aresample,aformat,anull \
+ && nice -n 19 make -j"${JOBS}" ffmpeg \
+ && aarch64-linux-gnu-strip ffmpeg
+
+# transcribe.cpp (with its ggml) at the pinned commit, unchanged.
+FROM fetch AS engine-source
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# The commit, not the tag, is what is checked out. Change both together.
+# renovate: datasource=github-tags depName=handy-computer/transcribe.cpp extractVersion=^v(?<version>.+)$
+ARG TRANSCRIBE_VERSION=0.6.0
+ARG TRANSCRIBE_COMMIT=fcdf11ce393741db1bf7a84c9d3b6d74c6684866
+WORKDIR /src
+RUN git init -q . \
+ && for try in 1 2 3 4 5 6; do \
+      git fetch -q --depth 1 https://github.com/handy-computer/transcribe.cpp "${TRANSCRIBE_COMMIT}" && break; \
+      sleep $((try * 15)); \
+    done \
+ && git checkout -q FETCH_HEAD \
+ && test "$(git rev-parse HEAD)" = "${TRANSCRIBE_COMMIT}" \
+ && grep -qF "__version__ = \"${TRANSCRIBE_VERSION}\"" bindings/python/src/transcribe_cpp/__init__.py
+
+# With CUDA. TRANSCRIBE_GGML_BACKEND_DL is off on purpose: libggml then needs
+# libggml-cuda, which needs libcuda.so.1, so without the node's driver nothing
+# loads at all; as a module, ggml would skip it in silence. 87 is the Orin's
+# compute capability (8.7); `-real` leaves the PTX out. NVIDIA's code is only in
+# NVIDIA's own files, unchanged.
+FROM toolchain AS engine
+ARG JOBS
+COPY --from=engine-source /src /src
+WORKDIR /src
+# $ORIGIN is for the loader, not for this shell.
+# hadolint ignore=SC2016
+RUN cmake -S . -B build -G Ninja \
+      -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+      -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+      -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc -DCMAKE_CUDA_HOST_COMPILER=aarch64-linux-gnu-g++ \
+      -DCUDAToolkit_ROOT=/usr/local/cuda \
+      -DCUDA_cuda_driver_LIBRARY=/usr/local/cuda/targets/sbsa-linux/lib/stubs/libcuda.so \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/opt/transcribe -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+      -DTRANSCRIBE_BUILD_SHARED=ON -DTRANSCRIBE_GGML_BACKEND_DL=OFF \
+      -DTRANSCRIBE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=87-real \
+      -DCMAKE_CUDA_RUNTIME_LIBRARY=Shared \
+      -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 \
+      -DTRANSCRIBE_VULKAN=OFF -DTRANSCRIBE_HIP=OFF -DTRANSCRIBE_USE_OPENMP=OFF \
+      -DTRANSCRIBE_BUILD_TESTS=OFF -DTRANSCRIBE_BUILD_EXAMPLES=OFF -DTRANSCRIBE_BUILD_TOOLS=OFF \
+ && nice -n 19 cmake --build build -j"${JOBS}" \
+ && cmake --install build \
+ && mkdir -p /out/lib /out/site \
+ && cp -P /opt/transcribe/lib/*.so* /out/lib/ \
+ && cp -r bindings/python/src/transcribe_cpp /out/site/ \
+ && aarch64-linux-gnu-strip --strip-unneeded /out/lib/*.so* \
+ && ls -l /out/lib
+
+FROM ${BASE_IMAGE} AS runtime
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN test "$(uname -m)" = aarch64 || { echo "build with --platform linux/arm64" >&2; exit 1; } \
+ && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends python3 \
+ && rm -rf /var/lib/apt/lists/* \
+ && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
+COPY --from=ffmpeg /src/ffmpeg            /usr/local/bin/ffmpeg
+COPY --from=engine /out/lib/              /opt/transcribe/lib/
+COPY --from=engine /out/site/             /opt/transcribe/site/
+COPY --from=toolchain /nvidia-lib/        /opt/cuda/lib/
+COPY gigaam/server.py gigaam/pieces.py gigaam/cuda.py /opt/gigaam/
+# The licences of everything above. Debian's own stay in /usr/share/doc. The
+# last lines replace the processor image's README and add NVIDIA's.
+COPY gigaam/LICENSES/                     /licenses/
+COPY whisper/LICENSES/FFmpeg-LGPL-2.1.txt whisper/LICENSES/FFmpeg-LICENSE.md whisper/LICENSES/Silero-VAD-MIT.txt /licenses/
+COPY LICENSE                              /licenses/model-servers-MIT.txt
+COPY gigaam/nvidia/LICENSES/              /licenses/
+# NVIDIA's EULA as their package carries it (its `copyright` file).
+COPY --from=toolchain /nvidia-ref/licences/ /licenses/
+# The copied files have the modes of the checkout; nobody but root may write them.
+# NVIDIA's libraries are not in the compileall, and only their mode is set.
+RUN python3 -m compileall -q /opt/gigaam /opt/transcribe/site \
+ && chmod -R u=rwX,go=rX /opt /licenses
+# libcuda.so.1 is not here: the node's driver brings it. The nvidia runtime
+# injects nothing unless NVIDIA_VISIBLE_DEVICES is set.
+ENV PYTHONPATH=/opt/transcribe/site \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TRANSCRIBE_LIBRARY=/opt/transcribe/lib/libtranscribe.so \
+    LD_LIBRARY_PATH=/opt/cuda/lib \
+    NVIDIA_VISIBLE_DEVICES=all
+USER 65532:65532
+WORKDIR /
+EXPOSE 8080
+ENTRYPOINT ["/usr/bin/python3", "/opt/gigaam/cuda.py"]
+
+FROM runtime AS final
+COPY --from=model /models/ /models/
+CMD ["--listen", "0.0.0.0:8080"]
+
+# ---- checks; none of this is in the image ----
+
+FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS smoke-audio
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ARG LONG_SECONDS=120
+RUN apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends espeak-ng ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+COPY gigaam/make-audio.sh /make-audio.sh
+RUN bash /make-audio.sh /audio "${LONG_SECONDS}"
+
+# The release gate (scripts/release-gate.sh) and the library check. Both only
+# read the files of the image.
+FROM toolchain AS gate
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+COPY --from=final / /image/
+COPY scripts/check-libs.sh scripts/release-gate.sh /checks/
+RUN LICENCE_TEXTS="NVIDIA.md NVIDIA-CUDA-EULA.txt CUB-BSD-3-Clause.txt README.md model-servers-MIT.txt transcribe.cpp-MIT.txt ggml-MIT.txt miniz-MIT.txt Silero-VAD-MIT.txt GigaAM-MIT.txt tinyBLAS-MIT.txt yarn-MIT.txt Sleef-BSL-1.0.txt Arm-optimized-routines-MIT.txt Unicode-3.0.txt FFmpeg-LGPL-2.1.txt FFmpeg-LICENSE.md" \
+      bash /checks/release-gate.sh /image /nvidia-ref \
+ && libs=(/opt/transcribe/lib/libtranscribe.so /opt/cuda/lib/libcudart.so.13 /opt/cuda/lib/libcublas.so.13 /opt/cuda/lib/libcublasLt.so.13) \
+ && for f in /image/opt/transcribe/lib/libggml*.so*; do libs+=("${f#/image}"); done \
+ && ARCH=aarch64 LIBDIRS=/opt/transcribe/lib bash /checks/check-libs.sh /image /usr/local/bin/ffmpeg "${libs[@]}" \
+ && readelf -d /image/opt/transcribe/lib/libggml-cuda.so | grep -q 'NEEDED.*\[libcuda\.so\.1\]' \
+ && touch /passed
+
+# The start on the real engine built without CUDA, for the processor of the
+# build machine: it must refuse. None of this is in the image.
+FROM toolchain AS no-gpu-build
+ARG JOBS
+COPY --from=engine-source /src /src
+WORKDIR /src
+# hadolint ignore=SC2016
+RUN cmake -S . -B build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/opt/transcribe -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+      -DTRANSCRIBE_BUILD_SHARED=ON -DTRANSCRIBE_GGML_BACKEND_DL=OFF \
+      -DTRANSCRIBE_VULKAN=OFF -DTRANSCRIBE_CUDA=OFF -DTRANSCRIBE_HIP=OFF -DTRANSCRIBE_USE_OPENMP=OFF \
+      -DTRANSCRIBE_BUILD_TESTS=OFF -DTRANSCRIBE_BUILD_EXAMPLES=OFF -DTRANSCRIBE_BUILD_TOOLS=OFF \
+ && nice -n 19 cmake --build build -j"${JOBS}" \
+ && cmake --install build \
+ && mkdir -p /out/site && cp -r bindings/python/src/transcribe_cpp /out/site/
+
+FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS no-gpu-test
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends python3 curl \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=no-gpu-build /opt/transcribe/lib/ /opt/transcribe/lib/
+COPY --from=no-gpu-build /out/site/ /opt/transcribe/site/
+COPY --from=model /models/ /models/
+COPY gigaam/server.py gigaam/pieces.py gigaam/cuda.py /opt/gigaam/
+COPY gigaam/nvidia/no-gpu-test.sh /no-gpu-test.sh
+RUN --network=none PYTHONPATH=/opt/transcribe/site TRANSCRIBE_LIBRARY=/opt/transcribe/lib/libtranscribe.so \
+      bash /no-gpu-test.sh "no CUDA device" \
+ && touch /passed
+
+# The server is not started on CUDA here: without the node's driver the engine
+# does not load, and no code of NVIDIA's runs.
+FROM final AS smoke
+ARG MODEL_SHA256
+ARG VAD_SHA256
+COPY --from=gate /passed /smoke/gate-passed
+COPY --from=no-gpu-test /passed /smoke/no-gpu-passed
+COPY --from=smoke-audio /audio/ /smoke/audio/
+COPY gigaam/nvidia/smoke.sh gigaam/nvidia/no-gpu-test.sh gigaam/test.py gigaam/test_cuda.py /smoke/
+# Runs as the image's user, which the script checks.
+RUN --network=none ["/bin/bash", "/smoke/smoke.sh"]
+
+# The sources of the LGPL parts, with the build recipe.
+FROM fetch AS source-fetch
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# The sources of the arm64 image's glibc: the same source package on every
+# architecture of one Debian release.
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
+ && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends dpkg-dev \
+ && mkdir -p /source/glibc
+WORKDIR /source/glibc
+RUN apt-get -o Acquire::Retries=5 source --download-only "glibc=$(dpkg-query -W -f='${source:Version}' libc6)"
+
+FROM scratch AS source
+COPY --from=source-fetch /source/ /
+COPY --from=ffmpeg-source /ffmpeg.tar.xz /ffmpeg/
+COPY LICENSE .dockerignore /recipe/
+COPY scripts/ /recipe/scripts/
+COPY gigaam/ /recipe/gigaam/
+COPY whisper/LICENSES/ /recipe/whisper/LICENSES/
+
+FROM final AS image
+ARG RELEASE=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="gigaam-server-cuda" \
+      org.opencontainers.image.source="https://github.com/opwerm/model-servers" \
+      org.opencontainers.image.version="$RELEASE" \
+      org.opencontainers.image.revision="$REVISION" \
+      org.opencontainers.image.licenses="MIT AND LGPL-2.1-or-later AND BSL-1.0 AND Unicode-3.0 AND BSD-3-Clause AND LicenseRef-NVIDIA-CUDA-EULA" \
+      org.opencontainers.image.description="Speech to text with GigaAM Multilingual v2 (transcribe.cpp, CUDA) for a Jetson Orin. The NVIDIA files in /opt/cuda/lib are not MIT: see /licenses/NVIDIA.md"
