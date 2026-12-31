@@ -29,17 +29,41 @@ ${MODEL_SHA256:?}  /models/model.bin
 ${VAD_SHA256:?}  /models/vad.bin
 EOF
 
-# The command whisper-server itself runs on an upload (--convert). One second at
-# 16 kHz, 16 bit, mono is 32000 bytes of sound.
+# The decoder has one protocol, no reader of lists and no video decoder.
+protocols=$(ffmpeg -hide_banner -protocols | tr -d ' ' | grep -cvE '^(Supportedfileprotocols:|Input:|Output:|file|)$' || true)
+[ "$protocols" = 0 ] || fail "the decoder has more protocols than file"
+lists=$(ffmpeg -hide_banner -demuxers | awk '$1 ~ /^D/ { print $2 }' | grep -E '^(concat|hls|dash|imf|sdp|applehttp|image2)$' || true)
+[ -z "$lists" ] || fail "the decoder reads lists: $lists"
+video=$(ffmpeg -hide_banner -decoders | awk '$1 ~ /^V[A-Z.]{5}$/ && $2 != "=" { print $2 }')
+[ -z "$video" ] || fail "the decoder reads pictures: $video"
+
+# The command whisper-server itself runs on an upload (--convert), with the
+# reader it forces. One second at 16 kHz, 16 bit, mono is 32000 bytes of sound.
+decode() {
+	local reader extra=()
+	case $1 in
+	*.ogg) reader=ogg ;;
+	*.flac) reader=flac ;;
+	*.mp3) reader=mp3 ;;
+	*.wav) reader=wav ;;
+	*) reader=mov extra=(-xerror -enable_drefs 0) ;;
+	esac
+	rm -f /tmp/smoke.wav
+	ffmpeg -nostdin -v error -max_alloc 268435456 -protocol_whitelist file -f "$reader" "${extra[@]}" \
+		-i "$1" -map 0:a:0 -vn -y -ar 16000 -ac 1 -c:a pcm_s16le /tmp/smoke.wav
+}
 count=0
-for audio in /smoke/audio/*; do
-	ffmpeg -nostdin -v error -i "$audio" -y -ar 16000 -ac 1 -c:a pcm_s16le /tmp/smoke.wav ||
-		fail "ffmpeg cannot read $audio"
+for audio in /smoke/audio/good/*; do
+	decode "$audio" || fail "ffmpeg cannot read $audio"
 	[ "$(head -c 4 /tmp/smoke.wav)" = RIFF ] || fail "$audio: no WAV header"
 	[ "$(stat -c %s /tmp/smoke.wav)" -ge 30000 ] || fail "$audio: WAV too short"
-	rm /tmp/smoke.wav
 	count=$((count + 1))
 done
-[ "$count" -eq 5 ] || fail "$count test files, not 5"
+[ "$count" -eq 10 ] || fail "$count good files, not 10"
+# An MP4 without sound, cut short or with damaged sound is refused.
+for audio in /smoke/audio/damaged/*.mp4; do
+	! decode "$audio" 2>/dev/null || fail "ffmpeg took $audio"
+done
+rm -f /tmp/smoke.wav
 
 echo "smoke: all passed"

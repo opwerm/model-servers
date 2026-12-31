@@ -1,0 +1,256 @@
+whisper.cpp is MIT; this is the second change that whisper-server here is built
+with, to what it does with an upload under --convert:
+
+- the upload and its decoded copy are removed on every way out, also when the
+  decoder refuses it; what a killed server left is removed at the next start;
+- ffmpeg's reader is chosen here by the file's first bytes and forced, with one
+  protocol (file); of an MP4 only the sound is taken, and a damaged one is
+  refused;
+- another format answers 415, a damaged file or one without sound 400, both
+  with a JSON error that holds nothing of the file; 500 is for the server's own
+  faults. Such answers are no longer turned into "File Not Found".
+
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -19,8 +19,13 @@
+ #include <atomic>
+ #include <functional>
+ #include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <regex>
+ #if defined (_WIN32)
+ #include <windows.h>
++#else
++#include <sys/wait.h>
+ #endif
+
+ using namespace httplib;
+@@ -315,30 +320,140 @@ std::string generate_temp_filename(const std::string &path, const std::string &p
+     return ss.str();
+ }
+
+-bool convert_to_wav(const std::string & temp_filename, std::string & error_resp, bool stereo) {
++// Three MP3 frames that follow each other somewhere in the first bytes: an MP3
++// cut out of a longer one starts inside a frame.
++static bool is_cut_mp3(const unsigned char * d, size_t size) {
++    static const int kbits[2][14] = {
++        {  8, 16, 24, 32, 40, 48, 56,  64,  80,  96, 112, 128, 144, 160 }, // MPEG 2, 2.5
++        { 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320 }, // MPEG 1
++    };
++    static const int hertz[3] = { 44100, 48000, 32000 };
++    for (size_t at = 0; at + 4 <= size; ++at) {
++        size_t next = at;
++        int first = -1;
++        int count = 0;
++        for (; count < 3 && next + 4 <= size; ++count) {
++            const unsigned char * f = d + next;
++            const int version = (f[1] >> 3) & 3, bitrate = f[2] >> 4, rate = (f[2] >> 2) & 3;
++            if (f[0] != 0xFF || (f[1] & 0xE6) != 0xE2 || version == 1 || bitrate == 0 || bitrate == 15 || rate == 3) {
++                break;
++            }
++            if (first >= 0 && first != ((version << 2) | rate)) {
++                break;
++            }
++            first = (version << 2) | rate;
++            const int hz = hertz[rate] >> (version == 3 ? 0 : version == 2 ? 1 : 2);
++            next += (version == 3 ? 144 : 72) * kbits[version == 3][bitrate - 1] * 1000 / hz + ((f[2] >> 1) & 1);
++        }
++        if (count == 3) {
++            return true;
++        }
++    }
++    return false;
++}
++
++// ffmpeg's name of the reader for a file that starts like this, or nullptr for
++// a format that is not read. The reader is forced, so that the content cannot
++// choose another one.
++static const char * audio_reader(const std::string & data) {
++    const unsigned char * d = reinterpret_cast<const unsigned char *>(data.data());
++    const size_t size = data.size();
++    auto is = [&](size_t at, const char * magic) {
++        const size_t n = strlen(magic);
++        return size >= at + n && memcmp(d + at, magic, n) == 0;
++    };
++    if (is(0, "OggS")) {
++        return "ogg";
++    }
++    if ((is(0, "RIFF") || is(0, "RIFX") || is(0, "RF64") || is(0, "BW64")) && is(8, "WAVE")) {
++        return "wav";
++    }
++    if (is(0, "fLaC")) {
++        return "flac";
++    }
++    if (is(0, "ID3")) {
++        // some FLAC files carry an ID3 tag in front
++        if (size >= 10) {
++            const size_t tag = 10 + ((size_t) (d[6] & 0x7F) << 21 | (size_t) (d[7] & 0x7F) << 14 |
++                                     (size_t) (d[8] & 0x7F) << 7 | (size_t) (d[9] & 0x7F));
++            if (is(tag, "fLaC")) {
++                return "flac";
++            }
++        }
++        return "mp3";
++    }
++    // MPEG audio; layer 0 is AAC without a container, which is not read
++    if (size > 1 && d[0] == 0xFF && (d[1] & 0xE0) == 0xE0 && (d[1] & 0x06) != 0) {
++        return "mp3";
++    }
++    if (is(4, "ftyp")) {
++        return "mov";
++    }
++    if (is_cut_mp3(d, size < 8192 ? size : 8192)) {
++        return "mp3";
++    }
++    return nullptr;
++}
++
++// Removes an upload and its converted copy on every way out of a request.
++struct temp_files_guard {
++    std::string name;
++    ~temp_files_guard() {
++        std::remove(name.c_str());
++        std::remove((name + "_temp.wav").c_str());
++    }
++};
++
++// Removes what a server that was killed left in the temporary directory.
++static void remove_left_over_files(const std::string & dir) {
++    static const std::regex ours("whisper-server-[0-9]{8}-[0-9]{6}-[0-9]+\\.wav(_temp\\.wav)?");
++    std::error_code error;
++    for (std::filesystem::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
++        if (std::regex_match(it->path().filename().string(), ours)) {
++            std::error_code ignored;
++            std::filesystem::remove(it->path(), ignored);
++        }
++    }
++}
++
++// 200, or the status to answer with: 400 for a file that cannot be decoded or
++// has no sound, 500 for a fault of the server.
++int convert_to_wav(const std::string & temp_filename, const char * reader, bool stereo) {
+     std::ostringstream cmd_stream;
+     std::string converted_filename_temp = temp_filename + "_temp.wav";
+-    cmd_stream << "ffmpeg -i \"" << temp_filename << "\" -y -ar 16000 -ac " << (stereo ? 2 : 1) << " -c:a pcm_s16le \"" << converted_filename_temp << "\" 2>&1";
++    // exec: a signal that ends ffmpeg is then seen here, not as a shell's status
++    cmd_stream << "exec ffmpeg -nostdin -max_alloc 268435456 -protocol_whitelist file -f " << reader;
++    if (strcmp(reader, "mov") == 0) {
++        // a cut or damaged MP4 is refused, not read in part; no data from other files
++        cmd_stream << " -xerror -enable_drefs 0";
++    }
++    cmd_stream << " -i \"" << temp_filename << "\" -map 0:a:0 -vn -y -ar 16000 -ac " << (stereo ? 2 : 1) << " -c:a pcm_s16le \"" << converted_filename_temp << "\" 2>&1";
+     std::string cmd = cmd_stream.str();
+
+     int status = std::system(cmd.c_str());
+     if (status != 0) {
+-        error_resp = "{\"error\":\"FFmpeg conversion failed.\"}";
+-        return false;
++#if defined (_WIN32)
++        return 400;
++#else
++        // ffmpeg ends with the low byte of its error: ENOMEM, ENOSPC, EIO
++        if (!WIFEXITED(status)) {
++            return 500;
++        }
++        const int code = WEXITSTATUS(status);
++        return code == 244 || code == 228 || code == 251 || code == 126 || code == 127 ? 500 : 400;
++#endif
+     }
+
+     // Remove the original file
+     if (remove(temp_filename.c_str()) != 0) {
+-        error_resp = "{\"error\":\"Failed to remove the original file.\"}";
+-        return false;
++        return 500;
+     }
+
+     // Rename the temporary file to match the original filename
+     if (rename(converted_filename_temp.c_str(), temp_filename.c_str()) != 0) {
+-        error_resp = "{\"error\":\"Failed to rename the temporary file.\"}";
+-        return false;
++        return 500;
+     }
+-    return true;
++    return 200;
+ }
+
+ std::string estimate_diarization_speaker(const std::vector<std::vector<float>> & pcmf32s, int64_t t0, int64_t t1, bool id_only = false) {
+@@ -670,6 +785,7 @@ int main(int argc, char ** argv) {
+
+     if (sparams.ffmpeg_converter) {
+         check_ffmpeg_availibility();
++        remove_left_over_files(sparams.tmp_dir);
+     }
+     // whisper init
+     struct whisper_context_params cparams = whisper_context_default_params();
+@@ -854,32 +970,47 @@ int main(int argc, char ** argv) {
+         std::vector<std::vector<float>> pcmf32s; // stereo-channel F32 PCM
+
+         if (sparams.ffmpeg_converter) {
++            // nothing of the file or of its path is in these answers
++            const auto refuse = [&res](int status) {
++                res.status = status;
++                res.set_content(status == 415 ? "{\"error\":\"unsupported audio format\"}"
++                              : status == 400 ? "{\"error\":\"the audio cannot be decoded\"}"
++                                              : "{\"error\":\"the audio could not be converted\"}",
++                                "application/json");
++            };
++            const char * reader = audio_reader(audio_file.content);
++            if (reader == nullptr) {
++                refuse(415);
++                return;
++            }
++
+             // if file is not wav, convert to wav
+             // write to temporary file
+             const std::string temp_filename = generate_temp_filename(sparams.tmp_dir, "whisper-server", ".wav");
++            const temp_files_guard guard{temp_filename};
+             std::ofstream temp_file{temp_filename, std::ios::binary};
+             temp_file << audio_file.content;
+             temp_file.close();
++            if (!temp_file) {
++                fprintf(stderr, "error: failed to write the temporary file\n");
++                refuse(500);
++                return;
++            }
+
+-            std::string error_resp = "{\"error\":\"Failed to execute ffmpeg command.\"}";
+-            const bool is_converted = convert_to_wav(temp_filename, error_resp, params.diarize);
+-            if (!is_converted) {
+-                res.status = 500;
+-                res.set_content(error_resp, "application/json");
++            const int status = convert_to_wav(temp_filename, reader, params.diarize);
++            if (status != 200) {
++                refuse(status);
+                 return;
+             }
+
+             // read audio content into pcmf32
+-            if (!::read_audio_data(temp_filename, pcmf32, pcmf32s, params.diarize))
++            if (!::read_audio_data(temp_filename, pcmf32, pcmf32s, params.diarize) || pcmf32.empty())
+             {
+                 fprintf(stderr, "error: failed to read WAV file '%s'\n", temp_filename.c_str());
+-                const std::string error_resp = "{\"error\":\"failed to read WAV file\"}";
+-                res.status = 400;
+-                res.set_content(error_resp, "application/json");
+-                std::remove(temp_filename.c_str());
++                refuse(400);
+                 return;
+             }
+-            // remove temp file
++            // not kept in the temporary directory while the text is made
+             std::remove(temp_filename.c_str());
+         } else {
+             if (!::read_audio_data(audio_file.content.data(), audio_file.content.size(), pcmf32, pcmf32s, params.diarize)) {
+@@ -1252,6 +1383,10 @@ int main(int argc, char ** argv) {
+     });
+
+     svr->set_error_handler([](const Request &req, Response &res) {
++        // an answer that a handler wrote stays as it is
++        if (!res.body.empty()) {
++            return;
++        }
+         if (res.status == 400) {
+             res.set_content("Invalid request", "text/plain");
+         } else if (res.status != 500) {
