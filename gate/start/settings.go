@@ -98,7 +98,9 @@ var allowedFlags = map[string]map[string]follows{
 			"-wt", "--word-thold", "-et", "--entropy-thold", "-lpt", "--logprob-thold", "-nth", "--no-speech-thold",
 			"-dtw", "--dtw",
 			"-vt", "--vad-threshold", "-vspd", "--vad-min-speech-duration-ms", "-vsd", "--vad-min-silence-duration-ms",
-			"-vmsd", "--vad-max-speech-duration-s", "-vp", "--vad-speech-pad-ms", "-vo", "--vad-samples-overlap"),
+			"-vmsd", "--vad-max-speech-duration-s", "-vp", "--vad-speech-pad-ms", "-vo", "--vad-samples-overlap",
+			// The gate gives one (main.go); the host's, later, is the one that holds.
+			"--max-decoded-bytes"),
 		flags(noValue,
 			"-tr", "--translate", "-di", "--diarize", "-tdrz", "--tinydiarize", "-sow", "--split-on-word",
 			"-nf", "--no-fallback", "-nt", "--no-timestamps", "-dl", "--detect-language", "--carry-initial-prompt",

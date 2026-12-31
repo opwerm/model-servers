@@ -33,6 +33,9 @@ there at the same time. Every field: [`SETTINGS.md`](SETTINGS.md).
   `Content-Length`: a chunked upload gets 400. It takes uploads up to 32 MiB
   (its `--max-bytes`), and the gate takes none above `max_request_mib`
   ([`SETTINGS.md`](SETTINGS.md#the-gigaam-engine)).
+- A whisper model answers a file that it cannot decode with 400, one of a format
+  that it does not read with 415, and a recording over about 5 hours of decoded
+  sound with 413 ([`../whisper/README.md`](../whisper/README.md#use)).
 - A model that fails to load, or takes longer than `load_timeout_s`, answers the
   request with **500**. A caller cannot tell this from an error of the request.
   An engine that dies during a request answers 502.
@@ -106,11 +109,11 @@ available, and does not start the model if not
   `/tmp/speech-<n>`, `<n>` its place in `models`, which only the gate's user may
   open. It is emptied before the engine starts and after it has ended, also
   after a crash or a kill, and when the gate starts.
-- What can stay in it: while the model is there, a file that `whisper-server`'s
-  decoder rejects ([`../whisper/README.md`](../whisper/README.md)). After a
-  crash of the whole container, or when the gate is stopped and does not wait
-  for the engine to end, the files stay until the gate starts again in the same
-  pod or the pod goes.
+- `whisper-server` removes an upload and its decoded copy after each request,
+  also one that it refused. What can stay: after a crash of the whole
+  container, or when the gate is stopped and does not wait for the engine to
+  end, the files stay until the gate starts again in the same pod or the pod
+  goes.
 - llama-swap writes a large upload to `/tmp` while it reads it, and removes it
   after the request. If llama-swap itself is killed, that file stays until the
   pod goes.

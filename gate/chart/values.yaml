@@ -57,8 +57,10 @@ resources: {}
 
 # /tmp holds uploads too large to keep in memory and what whisper-server and
 # gigaam-server write, and is the only place the gate can write. Going over the
-# limit evicts the whole pod (gate/SETTINGS.md, "/tmp"). Not measured.
-tmpSizeLimit: 1Gi
+# limit evicts the whole pod (gate/SETTINGS.md, "/tmp"). Computed, not
+# measured: an upload and its decoded copy for one whisper model
+# (600000000 bytes at most) and one gigaam model at the same time.
+tmpSizeLimit: 1536Mi
 
 service:
   type: ClusterIP

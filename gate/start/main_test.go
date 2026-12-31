@@ -170,6 +170,26 @@ func TestRefuses(t *testing.T) {
 	}
 }
 
+// whisper-server takes the last value of a flag, so the host's comes after the
+// gate's.
+func TestHostsDecodedLimit(t *testing.T) {
+	h := newHost(t)
+	s := h.good()
+	model(s, 1)["args"] = args("-m", h.path("model.gguf"), "--max-decoded-bytes", "900000000")
+	if _, err := h.prepare(t, marshal(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(h.path("out/config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gates := strings.Index(string(raw), "'--max-decoded-bytes' '600000000'")
+	hosts := strings.Index(string(raw), "'--max-decoded-bytes' '900000000'")
+	if gates < 0 || hosts < gates {
+		t.Error("the host's value does not come after the gate's:", gates, hosts)
+	}
+}
+
 func TestWrites(t *testing.T) {
 	h := newHost(t)
 	s := h.good()
@@ -217,7 +237,8 @@ func TestWrites(t *testing.T) {
 		if name == "speech" {
 			// The second model of the settings.
 			want = append(want, "'/usr/local/bin/gate-start' 'own-tmp' '-dir' '"+h.path("speech-2")+"' '--' ",
-				"'--inference-path' '/v1/audio/transcriptions' '--convert' '--tmp-dir' '"+h.path("speech-2")+"'")
+				"'--inference-path' '/v1/audio/transcriptions' '--convert' '--tmp-dir' '"+h.path("speech-2")+"'",
+				"'"+h.path("whisper-server")+"' '--max-decoded-bytes' '600000000' '")
 		} else {
 			want = append(want, "'--device' 'CUDA0' '--n-gpu-layers' 'all' '--alias' '"+name+
 				"' '--offline' '--no-ui' '--no-slots' '--fit' 'off' '--cache-ram' '0'")
