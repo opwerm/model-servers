@@ -6,7 +6,10 @@ set -euo pipefail
 
 root=$1
 shift
-dirs=(/opt/cuda/lib "/usr/lib/$(uname -m)-linux-gnu" /usr/lib)
+# ARCH: the image's, if it is not this machine's. LIBDIRS: more directories of
+# the image to look in, with spaces between.
+read -ra more <<<"${LIBDIRS:-}"
+dirs=(/opt/cuda/lib "/usr/lib/${ARCH:-$(uname -m)}-linux-gnu" /usr/lib "${more[@]}")
 
 declare -A seen=()
 queue=("$@")

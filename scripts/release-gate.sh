@@ -18,9 +18,12 @@ problem() {
 	bad=1
 }
 
-for f in NVIDIA.md NVIDIA-CUDA-EULA.txt README.md model-servers-MIT.txt whisper.cpp-MIT.txt \
-	whisper-server-third-party.txt Whisper-model-OpenAI-MIT.txt Silero-VAD-MIT.txt \
-	FFmpeg-LGPL-2.1.txt FFmpeg-LICENSE.md; do
+# The licence texts of an image with whisper-server; another image names its own
+# in LICENCE_TEXTS, with spaces between.
+texts=${LICENCE_TEXTS:-NVIDIA.md NVIDIA-CUDA-EULA.txt README.md model-servers-MIT.txt whisper.cpp-MIT.txt
+	whisper-server-third-party.txt Whisper-model-OpenAI-MIT.txt Silero-VAD-MIT.txt
+	FFmpeg-LGPL-2.1.txt FFmpeg-LICENSE.md}
+for f in $texts; do
 	[ -s "$root/licenses/$f" ] || problem "licence text /licenses/$f is missing"
 done
 
