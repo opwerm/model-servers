@@ -16,7 +16,8 @@ podSecurityContext:
 # One GPU: the old pod goes before the new one comes.
 strategy:
   type: Recreate
-# Measured: at most 1.6 GB for the container, one processor core busy.
+# Not measured with this image yet. A trial build with the same engine: at most
+# 1.6 GB for the container, one processor core busy.
 resources:
   requests:
     cpu: "1"

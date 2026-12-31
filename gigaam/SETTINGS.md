@@ -31,10 +31,11 @@ node's driver nothing loads (as a module, ggml would leave CUDA out in silence).
 The encoder is on the graphics chip; the voice detector, the sound's features
 and the decoder are on the processor.
 
-Measured on a Jetson Orin NX, 2026-12-31: 4.4 s for one minute of speech, at
-most 1.6 GB for the container, one processor core busy (only the encoder is on
-the graphics chip). The memory limit is 2 GiB. Not measured: together with
-another model loaded.
+**Not measured with this image yet.** A trial build with the same engine, on a
+Jetson Orin NX, 2026-12-31: 4.4 s for one minute of speech, at most 1.6 GB for
+the container, one processor core busy (only the encoder is on the graphics
+chip). The memory limit is 2 GiB. Not measured: together with another model
+loaded.
 
 ## Speech that the model does not give back
 

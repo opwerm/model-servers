@@ -128,15 +128,18 @@ It never goes to the processor instead:
 - without the node's driver, without a CUDA device, or with a model that is not
   on CUDA after loading, it does not start: the log says `cannot run on CUDA`,
   the exit code is 1;
-- after an error of the engine while it reads a recording, that request gets an
-  error and the server ends (exit code 70), so that it is started again;
+- after an error of the engine while it reads a recording, that request gets
+  500, also when its time was over, and the server ends (exit code 70), so that
+  it is started again. It ends once the answers under way have reached their
+  clients, at most 30 s later; until then `/health` and new recordings get 503;
 - an error inside CUDA itself ends the process at once, in ggml: the client sees
   a closed connection.
 
-Measured on a Jetson Orin NX, 2026-12-31: 4.4 s for one minute of speech, at
-most 1.6 GB for the container, one processor core busy (only the encoder is on
-the graphics chip). The memory limit is 2 GiB. Not measured: together with
-another model loaded.
+**Not measured with this image yet.** A trial build with the same engine, on a
+Jetson Orin NX, 2026-12-31: 4.4 s for one minute of speech, at most 1.6 GB for
+the container, one processor core busy (only the encoder is on the graphics
+chip). The memory limit is 2 GiB. Not measured: together with another model
+loaded.
 
 Install it with the same chart and
 [`chart/examples/jetson-orin.yaml`](chart/examples/jetson-orin.yaml): the image,
