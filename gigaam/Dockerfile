@@ -6,7 +6,8 @@
 # Targets:
 #   image    the server with its models (the default, the last stage)
 #   smoke    the same plus the checks; the build fails if one fails
-#   source   the sources of the LGPL parts and the recipe, for a release
+#   source   the sources of the image's Debian packages and of FFmpeg, and the
+#            recipe, for a release
 
 # Build and runtime use the same Debian, so the C library is the same.
 ARG BASE_IMAGE=docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
@@ -174,20 +175,25 @@ COPY gigaam/smoke.sh gigaam/smoke.py gigaam/test.py /smoke/
 # Runs as the image's user, which the script checks.
 RUN --network=none ["/bin/bash", "/smoke/smoke.sh"]
 
-# The sources of the LGPL parts, with the build recipe.
-FROM fetch AS source-fetch
-SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
- && apt-get -o Acquire::Retries=5 update \
- && apt-get -o Acquire::Retries=5 install -y --no-install-recommends dpkg-dev \
- && mkdir -p /source/glibc
-WORKDIR /source/glibc
-RUN apt-get -o Acquire::Retries=5 source --download-only "glibc=$(dpkg-query -W -f='${source:Version}' libc6)"
+# The Debian packages of the image, as the image itself lists them.
+FROM final AS packages
+COPY --chmod=0644 scripts/debian-sources.sh /tmp/debian-sources.sh
+RUN ["/bin/sh", "/tmp/debian-sources.sh", "list", "/tmp/packages"]
 
+# The source package of each of them. Sources are the same for every
+# architecture, so this runs on the build machine's own.
+FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS source-fetch
+COPY scripts/debian-sources.sh /debian-sources.sh
+COPY --from=packages /tmp/packages /packages
+RUN ["/bin/sh", "/debian-sources.sh", "fetch", "/packages", "/source/debian"]
+
+# The sources of every Debian package in the image and of FFmpeg, with the
+# build recipe.
 FROM scratch AS source
 COPY --from=source-fetch /source/ /
 COPY --from=ffmpeg-source /ffmpeg.tar.xz /ffmpeg/
 COPY LICENSE .dockerignore /recipe/
+COPY scripts/ /recipe/scripts/
 COPY gigaam/ /recipe/gigaam/
 COPY whisper/LICENSES/ /recipe/whisper/LICENSES/
 

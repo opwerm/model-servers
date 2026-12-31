@@ -163,7 +163,13 @@ them.
 A tag `gigaam-cuda/v<version>-r<n>` starts
 [`release-gigaam-cuda.yaml`](../.github/workflows/release-gigaam-cuda.yaml). It
 publishes the image and a values file with its tag and digest, not a chart: the
-chart is that of a `gigaam/v...` release.
+chart is that of a `gigaam/v...` release. With them go the FFmpeg source, the
+sources of every Debian package in the image and the build recipe.
+
+**After the first release, make the package public.** A new package on GitHub's
+registry starts private. Set `gigaam-server-cuda` to public in the package's
+settings: until then nobody can pull it, and neither can the build of
+[model-gate](../gate/README.md), which takes gigaam-server from it.
 
 ## With atoom
 
@@ -182,9 +188,9 @@ A tag `gigaam/v<version>-r<n>` on a commit of `master`, with
 `<version>` as in [`VERSION`](VERSION), starts
 [`release-gigaam.yaml`](../.github/workflows/release-gigaam.yaml): it builds and
 tests the image on an amd64 and an arm64 runner, and publishes one image for
-both, the chart, the SBOMs, the sources of FFmpeg and glibc, the build recipe
-and `SHA256SUMS`, with attestations; how to check them is in the
-[README](../README.md#releases) of the repository.
+both, the chart, the SBOMs, the sources of FFmpeg and of every Debian package
+in the image, the build recipe and `SHA256SUMS`, with attestations; how to
+check them is in the [README](../README.md#releases) of the repository.
 
 ## Privacy and limits
 

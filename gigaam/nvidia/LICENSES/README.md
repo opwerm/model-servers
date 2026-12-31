@@ -3,8 +3,9 @@
 **Not all of it is open source:** three libraries of NVIDIA are not, see
 [NVIDIA.md](NVIDIA.md). The rest is that of the processor image,
 [`gigaam/LICENSES/`](../../LICENSES/README.md) in the repository; the image has
-those texts in `/licenses` beside these. The model's licence and the sources of
-the LGPL parts are the same as said there.
+those texts in `/licenses` beside these. The model's licence is the same, and a
+release carries the same kinds of sources as said there: FFmpeg's, the recipe
+and those of every Debian package in this image.
 
 | what | licence | text |
 |---|---|---|

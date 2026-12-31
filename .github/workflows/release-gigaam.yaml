@@ -95,7 +95,9 @@ jobs:
           files=dist/files
           mkdir -p "$files"
           sh scripts/oci-sbom.sh "dist/image-$ARCH.oci.tar" "$files/gigaam-server-$RELEASE.debian-$ARCH.spdx.json"
-          tar -C source -czf "dist/glibc-$ARCH.tar.gz" glibc
+          # Every Debian package of the image. Packed already: no compression.
+          tar -C source -cf "dist/debian-sources-$ARCH.tar" debian
+          cp source/debian/packages.list "dist/debian-packages-$ARCH.list"
           # The same for both architectures.
           if [ "$ARCH" = amd64 ]; then
             sh scripts/sbom-gigaam.sh "$RELEASE" >"$files/gigaam-server-$RELEASE.built.cdx.json"
@@ -155,15 +157,13 @@ jobs:
           d="$RUNNER_TEMP/dist"
           digest=$(sh scripts/oci-index.sh "$d/index" "$d/image-amd64.oci.tar" "$d/image-arm64.oci.tar")
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
-          # One source archive of glibc serves both images only if the version is the same.
-          for arch in amd64 arm64; do
-            tar -tzf "$d/glibc-$arch.tar.gz" | grep '\.dsc$' >"$d/glibc-$arch.dsc"
-          done
-          cmp "$d/glibc-amd64.dsc" "$d/glibc-arm64.dsc" || {
-            echo "::error::the two architectures have different sources of glibc"
-            exit 1
-          }
-          cp "$d/glibc-amd64.tar.gz" "$d/files/glibc-debian-source.tar.gz"
+          # One source archive serves both images when they have the same Debian
+          # packages in the same versions; otherwise each gets its own.
+          if cmp "$d/debian-packages-amd64.list" "$d/debian-packages-arm64.list"; then
+            cp "$d/debian-sources-amd64.tar" "$d/files/debian-sources.tar"
+          else
+            cp "$d/debian-sources-amd64.tar" "$d/debian-sources-arm64.tar" "$d/files/"
+          fi
           sed -i "s|^  digest: \"\"$|  digest: \"$digest\"|" gigaam/chart/values.yaml
           grep -q "digest: \"$digest\"" gigaam/chart/values.yaml
           helm package gigaam/chart --version "${RELEASE#v}" --app-version "$RELEASE" -d "$d/files"
@@ -182,7 +182,8 @@ jobs:
           Image: \`$IMAGE:$RELEASE\`
           Chart: \`oci://$CHARTS/gigaam-server\`, \`--version ${RELEASE#v}\`
 
-          The sources of FFmpeg and glibc and the build recipe are attached.
+          The sources of FFmpeg and of every Debian package in the image, and
+          the build recipe, are attached.
           Licences: gigaam/LICENSES/README.md.
           EOF
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
