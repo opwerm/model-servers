@@ -6,6 +6,10 @@ from (repository and full revision), the size and SHA-256 of each file, the
 licence, the board it is meant for and the server that uses it. The boards are
 `orin` (Jetson Orin) and `rk1` (RK3588, Turing RK1).
 
+The board is where a model was selected to run, not the only place where its
+server can. `gate` is for the Orin: on an RK1 the llama.cpp models of the list
+need a `llama-server` of your own, which this repository does not have.
+
 The list and the tool do not choose a model. A person does.
 
 ## Get the models
