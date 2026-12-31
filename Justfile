@@ -10,6 +10,14 @@ default:
 lint:
     sh scripts/lint.sh
 
+# Fetch, convert and check one model of models/models.json (docs/models.md).
+model name:
+    python3 -I scripts/models.py get {{quote(name)}}
+
+# The same for every model of the list.
+models:
+    python3 -I scripts/models.py get --all
+
 # whisper: the image, the release gate and the tests without a GPU. Nothing is kept.
 smoke:
     docker buildx build --platform linux/arm64 -f whisper/Dockerfile --target smoke \

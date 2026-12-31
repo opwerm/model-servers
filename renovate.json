@@ -22,6 +22,11 @@
   ],
   "packageRules": [
     {
+      "description": "A conversion recipe is pinned as a whole, with the SHA-256 of its result: change it by hand (docs/models.md).",
+      "matchFileNames": ["models/**"],
+      "enabled": false
+    },
+    {
       "matchDepNames": ["onnxruntime"],
       "prBodyNotes": [
         "Check both sums in layout/requirements.txt, that the new wheel still obeys ORT_DISABLE_TELEMETRY, and the answers on real pages."

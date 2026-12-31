@@ -1,0 +1,162 @@
+{
+  "models": [
+    {
+      "name": "whisper-large-v3-turbo",
+      "for": "speech to text",
+      "boards": ["orin"],
+      "servers": ["whisper"],
+      "form": "ggml q5_0, as published",
+      "licence": {
+        "id": "MIT",
+        "stated_at": "https://huggingface.co/ggerganov/whisper.cpp",
+        "texts": ["whisper/LICENSES/Whisper-model-OpenAI-MIT.txt"]
+      },
+      "source": {"repo": "ggerganov/whisper.cpp", "revision": "5359861c739e955e79d9a303bcbc70fb988958b1"},
+      "files": [
+        {"path": "ggml-large-v3-turbo-q5_0.bin", "size": 574041195, "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"}
+      ],
+      "pins": [
+        {"dockerfile": "whisper/Dockerfile", "revision_arg": "MODEL_REV", "sha256_arg": "MODEL_SHA256", "file_arg": "MODEL"}
+      ]
+    },
+    {
+      "name": "silero-vad",
+      "for": "voice activity detection",
+      "boards": ["orin", "rk1"],
+      "servers": ["whisper", "gigaam"],
+      "form": "ggml, as published",
+      "licence": {
+        "id": "MIT",
+        "stated_at": "https://huggingface.co/ggml-org/whisper-vad",
+        "texts": ["whisper/LICENSES/Silero-VAD-MIT.txt"]
+      },
+      "source": {"repo": "ggml-org/whisper-vad", "revision": "9ffd54a1e1ee413ddf265af9913beaf518d1639b"},
+      "files": [
+        {"path": "ggml-silero-v6.2.0.bin", "size": 885098, "sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"}
+      ],
+      "pins": [
+        {"dockerfile": "whisper/Dockerfile", "revision_arg": "VAD_REV", "sha256_arg": "VAD_SHA256"},
+        {"dockerfile": "gigaam/Dockerfile", "revision_arg": "VAD_REV", "sha256_arg": "VAD_SHA256"},
+        {"dockerfile": "gigaam/Dockerfile.cuda", "revision_arg": "VAD_REV", "sha256_arg": "VAD_SHA256"}
+      ]
+    },
+    {
+      "name": "gigaam-multilingual-v2",
+      "for": "speech to text",
+      "boards": ["orin", "rk1"],
+      "servers": ["gigaam"],
+      "form": "GGUF Q8_0, as published",
+      "licence": {
+        "id": "MIT",
+        "stated_at": "https://huggingface.co/ai-sage/GigaAM-Multilingual-v2",
+        "texts": ["gigaam/LICENSES/GigaAM-MIT.txt"]
+      },
+      "source": {"repo": "handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf", "revision": "900498822f139362454a97a487a9e9778ca57b01"},
+      "files": [
+        {"path": "gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf", "size": 827548800, "sha256": "7918692c4479aef98a73df426df7d0487919676880f5ce667d8c484413cfaf03"}
+      ],
+      "pins": [
+        {"dockerfile": "gigaam/Dockerfile", "revision_arg": "MODEL_REV", "sha256_arg": "MODEL_SHA256"},
+        {"dockerfile": "gigaam/Dockerfile.cuda", "revision_arg": "MODEL_REV", "sha256_arg": "MODEL_SHA256"}
+      ]
+    },
+    {
+      "name": "embeddinggemma-2",
+      "for": "embeddings of text and pictures",
+      "boards": ["orin", "rk1"],
+      "servers": ["gate"],
+      "form": "GGUF Q8_0 with its picture part, as published",
+      "licence": {
+        "id": "Apache-2.0",
+        "stated_at": "https://huggingface.co/google/embeddinggemma-2",
+        "texts": ["layout/LICENSES/Apache-2.0.txt"]
+      },
+      "source": {"repo": "ggml-org/embeddinggemma-2-GGUF", "revision": "6ea3e3a309d12a4779cfda98b8c19800d2d5da71"},
+      "files": [
+        {"path": "embeddinggemma-2-Q8_0.gguf", "size": 309855456, "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"},
+        {"path": "mmproj-embeddinggemma-2-Q8_0.gguf", "size": 554821056, "sha256": "0531309472a6bc6f4b146c3736eee7795ec9db1903c25490d3c937490cef6dd8"}
+      ]
+    },
+    {
+      "name": "qwen3-vl-2b",
+      "for": "questions about pictures",
+      "boards": ["orin"],
+      "servers": ["gate"],
+      "form": "GGUF Q4_K_M with its Q8_0 picture part, as published",
+      "licence": {
+        "id": "Apache-2.0",
+        "stated_at": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF",
+        "texts": ["layout/LICENSES/Apache-2.0.txt"]
+      },
+      "source": {"repo": "Qwen/Qwen3-VL-2B-Instruct-GGUF", "revision": "52d6c8ffea26cc873ac5ad116f8631268d7eb503"},
+      "files": [
+        {"path": "Qwen3VL-2B-Instruct-Q4_K_M.gguf", "size": 1107409952, "sha256": "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"},
+        {"path": "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf", "size": 445053216, "sha256": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"}
+      ]
+    },
+    {
+      "name": "paddleocr-vl-1.8",
+      "for": "text recognition on pages",
+      "boards": ["orin"],
+      "servers": ["gate"],
+      "form": "GGUF BF16 with its picture part, as published by the maker",
+      "licence": {
+        "id": "Apache-2.0",
+        "stated_at": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
+        "texts": ["layout/LICENSES/Apache-2.0.txt"]
+      },
+      "source": {"repo": "PaddlePaddle/PaddleOCR-VL-1.8-GGUF", "revision": "160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2"},
+      "files": [
+        {"path": "PaddleOCR-VL-1.8-GGUF.gguf", "size": 935768736, "sha256": "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac"},
+        {"path": "PaddleOCR-VL-1.8-GGUF-mmproj.gguf", "size": 881770560, "sha256": "7562bdda11508e21e988791409a01b2e65a7e7dd97d8ecd5baec475ec76ab567"}
+      ]
+    },
+    {
+      "name": "pp-doclayoutv4",
+      "for": "blocks of a page and their reading order",
+      "boards": ["rk1"],
+      "servers": ["layout"],
+      "form": "ONNX, as published",
+      "licence": {
+        "id": "Apache-2.0",
+        "stated_at": "https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx",
+        "texts": ["layout/LICENSES/Apache-2.0.txt"]
+      },
+      "source": {"repo": "PaddlePaddle/PP-DocLayoutV4_onnx", "revision": "beb3488e0d7f3a3610d5dc9c2277de8fbdf40d1c"},
+      "files": [
+        {"path": "inference.onnx", "size": 136832715, "sha256": "47e158c877ba082674a00463e01a52aa84917f3ba5a2c77731688c85eb4b6e75"}
+      ],
+      "pins": [
+        {"dockerfile": "layout/Dockerfile", "revision_arg": "MODEL_REV", "sha256_arg": "MODEL_SHA256"}
+      ]
+    },
+    {
+      "name": "bge-reranker-v2-m3",
+      "for": "re-ranking search results",
+      "boards": ["orin"],
+      "servers": ["gate"],
+      "form": "GGUF Q8_0, converted here",
+      "licence": {
+        "id": "Apache-2.0",
+        "stated_at": "https://huggingface.co/BAAI/bge-reranker-v2-m3",
+        "texts": ["layout/LICENSES/Apache-2.0.txt"]
+      },
+      "source": {"repo": "BAAI/bge-reranker-v2-m3", "revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"},
+      "files": [
+        {"path": "model.safetensors", "size": 2271071852, "sha256": "d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286"},
+        {"path": "config.json", "size": 795, "sha256": "13dcd6c31d9fec9d1d8e158702072f62d7fa7d312a64b9fe057bec9a08cfe41a"},
+        {"path": "tokenizer.json", "size": 17098273, "sha256": "69564b696052886ed0ac63fa393e928384e0f8caada38c1f4864a9bfbf379c15"},
+        {"path": "tokenizer_config.json", "size": 1173, "sha256": "7e4c1cc848840aeccdd763458c18dd525eb0f795c992e00ebe9c28554e7db2d4"},
+        {"path": "special_tokens_map.json", "size": 964, "sha256": "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835"},
+        {"path": "sentencepiece.bpe.model", "size": 5069051, "sha256": "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865"},
+        {"path": "README.md", "size": 17229, "sha256": "c887aa6dd2598f908bf0582ca7068cc816585c7a1b6a07df305b631ede0cb174"}
+      ],
+      "convert": {
+        "recipe": "models/bge-reranker-v2-m3",
+        "source_dir": "bge-reranker-hf",
+        "args": ["--outtype", "q8_0"],
+        "output": {"path": "bge-reranker-v2-m3-Q8_0.gguf", "size": 635673600, "sha256": "6f92f018998fa460c74c2d0fc5338176881dc8ef4f20278cb5cb6acd3b2aa44e"}
+      }
+    }
+  ]
+}
