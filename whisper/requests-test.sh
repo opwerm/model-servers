@@ -63,7 +63,12 @@ start "$work/tmp"
 empty "after the start"
 echo "ok: left-over files are removed at the start"
 
-expect 200 "" "$audio"/good/*
+expect 200 "" "$audio"/good/* "$audio"/more/*
+# A recording whose times go back is read whole, not up to there.
+got=$(curl -sS -F "file=@$audio/more/backwards.m4a" -F response_format=verbose_json "$url/v1/audio/transcriptions" |
+	grep -o '"duration":[0-9]*\.[0-9]' | head -n 1)
+[ "$got" = '"duration":3.0' ] || fail "backwards.m4a: $got, not three seconds"
+echo "ok: backwards.m4a: $got"
 expect 400 '{"error":"the audio cannot be decoded"}' "$audio"/damaged/*
 expect 415 '{"error":"unsupported audio format"}' "$audio"/unknown/*
 # The other answers of the server are not turned into "File Not Found".

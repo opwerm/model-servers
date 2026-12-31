@@ -6,9 +6,11 @@ with, to what it does with an upload under --convert:
 - ffmpeg's reader is chosen here by the file's first bytes and forced, with one
   protocol (file); of an MP4 only the sound is taken, and a damaged one is
   refused;
-- another format answers 415, a damaged file or one without sound 400, both
-  with a JSON error that holds nothing of the file; 500 is for the server's own
-  faults. Such answers are no longer turned into "File Not Found".
+- another format, or sound that the decoder cannot read, answers 415, a damaged
+  file or one without sound 400, both with a JSON error that holds nothing of
+  the file; 500 is for the server's own faults. Such answers are no longer
+  turned into "File Not Found";
+- ffmpeg ends after 30 minutes of processor time.
 
 --- a/examples/server/server.cpp
 +++ b/examples/server/server.cpp
@@ -26,7 +28,7 @@ with, to what it does with an upload under --convert:
  #endif
 
  using namespace httplib;
-@@ -315,30 +320,140 @@ std::string generate_temp_filename(const std::string &path, const std::string &p
+@@ -315,30 +320,195 @@ std::string generate_temp_filename(const std::string &path, const std::string &p
      return ss.str();
  }
 
@@ -73,24 +75,30 @@ with, to what it does with an upload under --convert:
 +        const size_t n = strlen(magic);
 +        return size >= at + n && memcmp(d + at, magic, n) == 0;
 +    };
-+    if (is(0, "OggS")) {
-+        return "ogg";
++    // Ogg, FLAC and WAV start with their name, also behind ID3 tags
++    auto named = [&](size_t at) -> const char * {
++        if (is(at, "OggS")) {
++            return "ogg";
++        }
++        if (is(at, "fLaC")) {
++            return "flac";
++        }
++        if ((is(at, "RIFF") || is(at, "RIFX") || is(at, "RF64") || is(at, "BW64")) && is(at + 8, "WAVE")) {
++            return "wav";
++        }
++        return nullptr;
++    };
++    size_t tags = 0;
++    while (size >= tags + 10 && is(tags, "ID3")) {
++        const unsigned char * t = d + tags;
++        tags += 10 + ((size_t) (t[6] & 0x7F) << 21 | (size_t) (t[7] & 0x7F) << 14 |
++                      (size_t) (t[8] & 0x7F) << 7 | (size_t) (t[9] & 0x7F)) + (t[5] & 0x10 ? 10 : 0);
 +    }
-+    if ((is(0, "RIFF") || is(0, "RIFX") || is(0, "RF64") || is(0, "BW64")) && is(8, "WAVE")) {
-+        return "wav";
-+    }
-+    if (is(0, "fLaC")) {
-+        return "flac";
++    if (const char * reader = named(tags)) {
++        // ffmpeg passes over such tags for Ogg and FLAC, not for WAV
++        return tags > 0 && strcmp(reader, "wav") == 0 ? nullptr : reader;
 +    }
 +    if (is(0, "ID3")) {
-+        // some FLAC files carry an ID3 tag in front
-+        if (size >= 10) {
-+            const size_t tag = 10 + ((size_t) (d[6] & 0x7F) << 21 | (size_t) (d[7] & 0x7F) << 14 |
-+                                     (size_t) (d[8] & 0x7F) << 7 | (size_t) (d[9] & 0x7F));
-+            if (is(tag, "fLaC")) {
-+                return "flac";
-+            }
-+        }
 +        return "mp3";
 +    }
 +    // MPEG audio; layer 0 is AAC without a container, which is not read
@@ -100,7 +108,17 @@ with, to what it does with an upload under --convert:
 +    if (is(4, "ftyp")) {
 +        return "mov";
 +    }
-+    if (is_cut_mp3(d, size < 8192 ? size : 8192)) {
++    // Zeros in front, at most 1 MiB, are passed over. ffmpeg finds an Ogg page
++    // only in the 64 KiB after the start.
++    const size_t limit = 1024 * 1024;
++    size_t zeros = 0;
++    while (zeros < size && zeros < limit && d[zeros] == 0) {
++        ++zeros;
++    }
++    if (zeros < 65000 && is(zeros, "OggS")) {
++        return "ogg";
++    }
++    if (is_cut_mp3(d + zeros, size - zeros < limit ? size - zeros : limit)) {
 +        return "mp3";
 +    }
 +    return nullptr;
@@ -127,22 +145,55 @@ with, to what it does with an upload under --convert:
 +    }
 +}
 +
++// Runs ffmpeg, passes on what it writes and notes whether it has no decoder for
++// the sound. Returns the status as std::system does.
++static int run_ffmpeg(const std::string & cmd, bool & no_decoder) {
++#if defined (_WIN32)
++    return std::system(cmd.c_str());
++#else
++    FILE * output = popen(cmd.c_str(), "r");
++    if (output == nullptr) {
++        return -1;
++    }
++    char line[1024];
++    while (fgets(line, sizeof(line), output) != nullptr) {
++        fputs(line, stdout);
++        if (strstr(line, "no decoder found for") != nullptr) {
++            no_decoder = true;
++        }
++    }
++    fflush(stdout);
++    return pclose(output);
++#endif
++}
++
 +// 200, or the status to answer with: 400 for a file that cannot be decoded or
-+// has no sound, 500 for a fault of the server.
++// has no sound, 415 for sound that the decoder cannot read, 500 for a fault of
++// the server.
 +int convert_to_wav(const std::string & temp_filename, const char * reader, bool stereo) {
      std::ostringstream cmd_stream;
      std::string converted_filename_temp = temp_filename + "_temp.wav";
 -    cmd_stream << "ffmpeg -i \"" << temp_filename << "\" -y -ar 16000 -ac " << (stereo ? 2 : 1) << " -c:a pcm_s16le \"" << converted_filename_temp << "\" 2>&1";
 +    // exec: a signal that ends ffmpeg is then seen here, not as a shell's status
-+    cmd_stream << "exec ffmpeg -nostdin -max_alloc 268435456 -protocol_whitelist file -f " << reader;
-+    if (strcmp(reader, "mov") == 0) {
++    // -timelimit: seconds of processor time, so that no file holds the server
++    cmd_stream << "exec ffmpeg -nostdin -timelimit 1800 -max_alloc 268435456 -protocol_whitelist file -f " << reader;
++    const bool mp4 = strcmp(reader, "mov") == 0;
++    if (mp4) {
 +        // a cut or damaged MP4 is refused, not read in part; no data from other files
 +        cmd_stream << " -xerror -enable_drefs 0";
 +    }
-+    cmd_stream << " -i \"" << temp_filename << "\" -map 0:a:0 -vn -y -ar 16000 -ac " << (stereo ? 2 : 1) << " -c:a pcm_s16le \"" << converted_filename_temp << "\" 2>&1";
++    cmd_stream << " -i \"" << temp_filename << "\" -map 0:a:0 -vn";
++    if (mp4) {
++        // the times of the output count its samples: a recording whose times go
++        // back by a little is not an error to -xerror
++        cmd_stream << " -af aresample=16000,asetpts=N/SR/TB";
++    }
++    cmd_stream << " -y -ar 16000 -ac " << (stereo ? 2 : 1) << " -c:a pcm_s16le \"" << converted_filename_temp << "\" 2>&1";
      std::string cmd = cmd_stream.str();
 
-     int status = std::system(cmd.c_str());
+-    int status = std::system(cmd.c_str());
++    bool no_decoder = false;
++    const int status = run_ffmpeg(cmd, no_decoder);
      if (status != 0) {
 -        error_resp = "{\"error\":\"FFmpeg conversion failed.\"}";
 -        return false;
@@ -154,6 +205,13 @@ with, to what it does with an upload under --convert:
 +            return 500;
 +        }
 +        const int code = WEXITSTATUS(status);
++        if (no_decoder) {
++            return 415;
++        }
++        // of an MP4, ENOMEM is a table that it says is larger than -max_alloc
++        if (code == 244 && mp4) {
++            return 400;
++        }
 +        return code == 244 || code == 228 || code == 251 || code == 126 || code == 127 ? 500 : 400;
 +#endif
      }
@@ -176,7 +234,7 @@ with, to what it does with an upload under --convert:
  }
 
  std::string estimate_diarization_speaker(const std::vector<std::vector<float>> & pcmf32s, int64_t t0, int64_t t1, bool id_only = false) {
-@@ -670,6 +785,7 @@ int main(int argc, char ** argv) {
+@@ -670,6 +840,7 @@ int main(int argc, char ** argv) {
 
      if (sparams.ffmpeg_converter) {
          check_ffmpeg_availibility();
@@ -184,7 +242,7 @@ with, to what it does with an upload under --convert:
      }
      // whisper init
      struct whisper_context_params cparams = whisper_context_default_params();
-@@ -854,32 +970,47 @@ int main(int argc, char ** argv) {
+@@ -854,32 +1025,47 @@ int main(int argc, char ** argv) {
          std::vector<std::vector<float>> pcmf32s; // stereo-channel F32 PCM
 
          if (sparams.ffmpeg_converter) {
@@ -243,7 +301,7 @@ with, to what it does with an upload under --convert:
              std::remove(temp_filename.c_str());
          } else {
              if (!::read_audio_data(audio_file.content.data(), audio_file.content.size(), pcmf32, pcmf32s, params.diarize)) {
-@@ -1252,6 +1383,10 @@ int main(int argc, char ** argv) {
+@@ -1252,6 +1438,10 @@ int main(int argc, char ** argv) {
      });
 
      svr->set_error_handler([](const Request &req, Response &res) {
