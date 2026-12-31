@@ -134,9 +134,9 @@ RUN tar -xJf ffmpeg.tar.xz --strip-components=1 \
       --enable-protocol=file \
       --enable-demuxer=ogg,flac,mp3,wav,mov \
       --enable-parser=opus,vorbis,mpegaudio,flac,aac \
-      --enable-decoder=opus,vorbis,mp3float,flac,aac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
+      --enable-decoder=opus,vorbis,speex,mp2float,mp3float,flac,aac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_f64le,pcm_mulaw,pcm_alaw,adpcm_ima_wav,adpcm_ms \
       --enable-encoder=pcm_s16le --enable-muxer=wav \
-      --enable-filter=aresample,aformat,anull \
+      --enable-filter=aresample,aformat,anull,asetpts \
  && make -j"${JOBS}" ffmpeg \
  && strip ffmpeg && ./ffmpeg -hide_banner -version
 
@@ -332,5 +332,5 @@ LABEL org.opencontainers.image.title="whisper-server" \
       org.opencontainers.image.source="https://github.com/opwerm/model-servers" \
       org.opencontainers.image.version="$RELEASE" \
       org.opencontainers.image.revision="$REVISION" \
-      org.opencontainers.image.licenses="MIT AND LGPL-2.1-or-later AND LicenseRef-NVIDIA-CUDA-EULA" \
+      org.opencontainers.image.licenses="MIT AND LGPL-2.1-or-later AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause AND BSL-1.0 AND LicenseRef-NVIDIA-CUDA-EULA" \
       org.opencontainers.image.description="whisper.cpp server with CUDA for a Jetson Orin. The NVIDIA files in /opt/cuda/lib are not MIT: see /licenses/NVIDIA.md"
