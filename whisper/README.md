@@ -34,10 +34,10 @@ build): `libcublasLt` alone is 607 MB, the speech model 574 MB.
 
 ```sh
 helm install whisper oci://ghcr.io/opwerm/charts/whisper-server \
-  --version 1.9.6-r2 -f my-values.yaml
+  --version 1.9.6-r3 -f my-values.yaml
 ```
 
-Always give `--version`: `1.9.6-r2` counts as a pre-release for Helm, so it is
+Always give `--version`: `1.9.6-r3` counts as a pre-release for Helm, so it is
 not picked without one. Start from
 [`chart/examples/jetson-orin.yaml`](chart/examples/jetson-orin.yaml). The node
 needs the NVIDIA container runtime.
@@ -54,6 +54,16 @@ stat -c %g /dev/nvmap
 podSecurityContext:
   supplementalGroups: [26]
 ```
+
+Changes in `1.9.6-r3`:
+
+- Uploads that could not be decoded are no longer left in `/tmp`.
+- MP4/M4A with AAC sound is read.
+- A file the server cannot read is answered 415 or 400, not 500 (see
+  [Use](#use)).
+- `MALLOC_ARENA_MAX=2`: less memory is kept after long recordings
+  ([`SETTINGS.md`](SETTINGS.md)).
+- The image carries the licences of the CCCL headers compiled into the server.
 
 Changes in `1.9.6-r2`: the server does not start without a GPU unless `--no-gpu`
 is given, and the chart has `podSecurityContext.supplementalGroups`.
