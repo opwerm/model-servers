@@ -61,8 +61,20 @@ is given, and the chart has `podSecurityContext.supplementalGroups`.
 ## Use
 
 - `POST /v1/audio/transcriptions` (multipart field `file`), `GET /health`.
-- **Audio formats:** Ogg (Opus, Vorbis), FLAC, MP3 and WAV. **AAC, MP4/M4A, MOV
-  and Matroska/WebM are not supported** (left out of the decoder for now).
+- **Audio formats:** Ogg (Opus, Vorbis), FLAC, MP3, WAV and MP4/M4A with AAC
+  sound (MP3, Opus and FLAC sound in an MP4 too). Of a video only the sound is
+  taken: there is no video decoder. The reader is chosen by the file's first
+  bytes and forced; playlists and lists of files are not read. **Matroska/WebM
+  and AAC without a container are not supported.**
+
+| status | `{"error": ...}` | when |
+|---|---|---|
+| 400 | `the audio cannot be decoded` | one of the formats above, but damaged or without sound |
+| 415 | `unsupported audio format` | not one of the formats above |
+| 500 | `the audio could not be converted`, `failed to process audio` | a fault of the server |
+
+A cut or damaged MP4 is refused as a whole. A cut or damaged file of another
+format can give the text up to the damage, with status 200.
 - Settings and what they were measured with: [`SETTINGS.md`](SETTINGS.md).
 
 ## Limits
@@ -72,8 +84,12 @@ is given, and the chart has `podSecurityContext.supplementalGroups`.
   the clients.
 - One request at a time; the others wait.
 - `/health` says ok even if the voice detection model cannot be read.
-- A file that the decoder rejects gives HTTP 500 and stays in `/tmp`; limit the
-  size of what clients send.
+- There is no limit on the size or the length of an upload; limit what clients
+  send, and see [`SETTINGS.md`](SETTINGS.md) for the memory a long one needs.
+- An upload and its decoded copy are in `/tmp` only while they are decoded, and
+  removed also after a fault. What a killed server left is removed at the next
+  start.
+- A form field that should be a number and is not gives 500.
 - With `response_format=verbose_json` the text is cut at 60 characters: join
   `segments[].text` with nothing between. The form field
   `token_timestamps=false` avoids the cut; the words then have no times.
@@ -82,7 +98,9 @@ is given, and the chart has `podSecurityContext.supplementalGroups`.
   more run of the encoder.
 - The GPU is checked when the model is loaded. A `POST /load` that finds none
   ends the server, and `/health` does not notice a GPU that fails later.
-- whisper.cpp is changed by one patch, [`require-gpu.patch`](require-gpu.patch).
+- whisper.cpp is changed by two patches: [`require-gpu.patch`](require-gpu.patch)
+  (no silent fall back to the processor) and [`uploads.patch`](uploads.patch)
+  (temporary files, the forced reader, the statuses above).
 
 ## Build
 
@@ -90,10 +108,14 @@ is given, and the chart has `podSecurityContext.supplementalGroups`.
 NVIDIA's three files identical to their packages, nothing else of NVIDIA's) and
 tests without a GPU: user 65532, file modes, no setuid, model sums, the decoder
 on each format, and that every needed library is in the image except
-`libcuda.so.1`. It also builds the same patched sources without CUDA and checks
-that this server does not start unless `--no-gpu` is given
-(target `no-gpu-test`). It needs a native arm64 builder. The compile takes long and up to
+`libcuda.so.1`. It needs a native arm64 builder. The compile takes long and up to
 3.9 GB of memory with 4 jobs.
+
+The target `no-gpu-test`, part of `smoke`, builds the same patched sources
+without CUDA and runs on any machine: this server does not start unless
+`--no-gpu` is given ([`no-gpu-test.sh`](no-gpu-test.sh)), and it answers good,
+damaged, unknown and broken-off uploads as above and leaves no file
+([`requests-test.sh`](requests-test.sh)).
 
 The CUDA packages come from NVIDIA's apt repository for Debian 13 (sbsa), with
 the key pinned by fingerprint and each package by version and SHA-256
