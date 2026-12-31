@@ -146,7 +146,12 @@ and `SHA256SUMS`, with attestations; how to check them is in the
   noise that sounds like speech.
 - A sentence can be lost without a mark in `unread`: in two hours of read
   speech 4.5 % of the words were missing from the answers, 22 % in the worst
-  recording (one English speaker), and `unread` covered 10 seconds.
+  recording (one English speaker), and `unread` covered 10 seconds. Much of
+  the loss in two English recordings came from very quiet clips: with every
+  clip at one level before joining, 2.9 % were missing over all. The worst
+  recording stayed at 22 %; 27 of its 68 missing words are numbers that the
+  answer writes in digits, which the count does not see
+  ([SETTINGS.md](SETTINGS.md#loudness)).
 - A client that closes its connection stops the recognition. Decoding and
   voice detection are not interrupted: the work ends when they are done.
 
