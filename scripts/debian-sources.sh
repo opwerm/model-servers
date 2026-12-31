@@ -11,7 +11,8 @@
 # The sources come from the mirror, by apt, which checks them against Debian's
 # signed index. A version that has left the mirror is taken from
 # snapshot.debian.org. A version that neither has fails the build, with its
-# name.
+# name. Files from snapshot.debian.org are checked by hashes that come from it
+# over https, not by a signature of Debian's.
 set -eu
 
 snapshot=${SNAPSHOT_URL:-https://snapshot.debian.org}
@@ -31,7 +32,7 @@ list() { # list <file>
 }
 
 get() { # get <url> <file>
-	curl -fsSL --retry 8 --retry-delay 15 --retry-connrefused --connect-timeout 30 -o "$2" "$1"
+	curl -fsSL --proto '=https' --retry 8 --retry-delay 15 --retry-connrefused --connect-timeout 30 -o "$2" "$1"
 }
 
 # One source package from snapshot.debian.org, into the current directory.
@@ -63,7 +64,8 @@ fetch() { # fetch <list> <directory>
 	mkdir -p "$2"
 	out=$(realpath "$2")
 	sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
-	apt-get -o Acquire::Retries=5 update
+	# Without Error-Mode an index that fails to load is only a warning.
+	apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any update
 	apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates curl dpkg-dev jq
 	cp "$packages" "$out/packages.list"
 	while IFS='=' read -r name version; do
