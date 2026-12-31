@@ -145,9 +145,19 @@ It never goes to the processor instead:
 **Tested on an NVIDIA Jetson Orin Nano Super (8 GB)** (JetPack 7.2): the texts are right, and
 without the graphics chip it refuses to start.
 
-**No figures of speed or memory are given here yet.** Measure your own. Only the
-encoder is on the graphics chip, so the server also needs a processor core. The
-memory limit in the example is 2 GiB.
+Measured there on 31 December 2026, with a build of the same files made before
+the release:
+
+| | |
+|---|---|
+| one minute of speech | 4.4 s of work |
+| a recording of 30 minutes | 139.6 s |
+| memory | 1565 MiB |
+| ready after the start | 7 to 12 s |
+
+That is one board, so measure your own. Only the encoder is on the graphics chip,
+so the server also needs a processor core. The memory limit in the example is
+2 GiB.
 
 Install it with the same chart and
 [`chart/examples/jetson-orin.yaml`](chart/examples/jetson-orin.yaml): the image,
