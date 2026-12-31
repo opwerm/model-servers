@@ -12,6 +12,8 @@ the LGPL parts are the same as said there.
 | the files of this repository (Dockerfile, chart, `server.py`, `cuda.py`, `pieces.py`, scripts, documents) | MIT | `model-servers-MIT.txt` |
 | `ffmpeg`, built from the unchanged FFmpeg release | LGPL 2.1 or later | `FFmpeg-LGPL-2.1.txt`, `FFmpeg-LICENSE.md` |
 | transcribe.cpp with its ggml, unchanged, the CUDA backend among it, and the code of others in them | MIT, BSL 1.0, Unicode License v3 | as in the processor image |
-| CUB, headers of NVIDIA's CCCL compiled into `libggml-cuda` | BSD 3-Clause | [CUB-BSD-3-Clause.txt](CUB-BSD-3-Clause.txt) |
+| Thrust, headers of NVIDIA's CCCL compiled into `libggml-cuda` | Apache 2.0 (parts: Boost 1.0, BSD) | `CCCL-LICENSE.txt` |
+| CUB, the same | BSD 3-Clause | `CCCL-LICENSE.txt` |
+| libcu++, the same | Apache 2.0 with the LLVM exception | `CCCL-LICENSE.txt` |
 | the speech model, GigaAM Multilingual v2 e2e RNNT (Q8_0), and Silero VAD 6.2.0 | MIT | `GigaAM-MIT.txt`, `Silero-VAD-MIT.txt` |
 | Debian 13 and its packages: Python (PSF), glibc (LGPL) and others | each package's own | `/usr/share/doc/*/copyright` in the image |

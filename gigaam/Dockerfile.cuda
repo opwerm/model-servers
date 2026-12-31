@@ -24,6 +24,12 @@ ARG BASE_IMAGE=docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff38
 # that hold the three libraries in the image (sbsa), the same as whisper's.
 ARG CUDA_BASE=https://developer.download.nvidia.com/compute/cuda/repos/debian13
 
+# The licences of NVIDIA's CCCL (Thrust, CUB, libcu++): open source, and code of
+# their headers is compiled into the engine's libggml-cuda.so. The file is that
+# of CCCL's release of the headers' version (cuda-cccl 13.2.75 holds 3.2).
+ARG CCCL_LICENSE_URL=https://raw.githubusercontent.com/NVIDIA/cccl/v3.2.0/LICENSE
+ARG CCCL_LICENSE_SHA256=f96f51edda77fb9897de29d924d615e6bd153f4969db85fc6b7a22d7a624631e
+
 # Compile jobs.
 ARG JOBS=4
 
@@ -66,6 +72,14 @@ ARG FFMPEG_SHA256
 RUN curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
       -o /ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
  && echo "${FFMPEG_SHA256}  /ffmpeg.tar.xz" | sha256sum -c -
+
+FROM fetch AS cccl-licence
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+ARG CCCL_LICENSE_URL
+ARG CCCL_LICENSE_SHA256
+RUN curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
+      -o /CCCL-LICENSE.txt "${CCCL_LICENSE_URL}" \
+ && echo "${CCCL_LICENSE_SHA256}  /CCCL-LICENSE.txt" | sha256sum -c -
 
 # The compilers. Besides the toolkit, this records what NVIDIA's packages hold,
 # for the release gate: /nvidia-ref/all.sha256 (every file of every package) and
@@ -193,8 +207,10 @@ COPY gigaam/LICENSES/                     /licenses/
 COPY whisper/LICENSES/FFmpeg-LGPL-2.1.txt whisper/LICENSES/FFmpeg-LICENSE.md whisper/LICENSES/Silero-VAD-MIT.txt /licenses/
 COPY LICENSE                              /licenses/model-servers-MIT.txt
 COPY gigaam/nvidia/LICENSES/              /licenses/
-# NVIDIA's EULA as their package carries it (its `copyright` file).
+# NVIDIA's EULA as their package carries it (its `copyright` file), and the
+# licences of CCCL.
 COPY --from=toolchain /nvidia-ref/licences/ /licenses/
+COPY --from=cccl-licence /CCCL-LICENSE.txt /licenses/
 # The copied files have the modes of the checkout; nobody but root may write them.
 # NVIDIA's libraries are not in the compileall, and only their mode is set.
 RUN python3 -m compileall -q /opt/gigaam /opt/transcribe/site \
@@ -232,7 +248,7 @@ FROM toolchain AS gate
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 COPY --from=final / /image/
 COPY scripts/check-libs.sh scripts/release-gate.sh /checks/
-RUN LICENCE_TEXTS="NVIDIA.md NVIDIA-CUDA-EULA.txt CUB-BSD-3-Clause.txt README.md model-servers-MIT.txt transcribe.cpp-MIT.txt ggml-MIT.txt miniz-MIT.txt Silero-VAD-MIT.txt GigaAM-MIT.txt tinyBLAS-MIT.txt yarn-MIT.txt Sleef-BSL-1.0.txt Arm-optimized-routines-MIT.txt Unicode-3.0.txt FFmpeg-LGPL-2.1.txt FFmpeg-LICENSE.md" \
+RUN LICENCE_TEXTS="NVIDIA.md NVIDIA-CUDA-EULA.txt CCCL-LICENSE.txt README.md model-servers-MIT.txt transcribe.cpp-MIT.txt ggml-MIT.txt miniz-MIT.txt Silero-VAD-MIT.txt GigaAM-MIT.txt tinyBLAS-MIT.txt yarn-MIT.txt Sleef-BSL-1.0.txt Arm-optimized-routines-MIT.txt Unicode-3.0.txt FFmpeg-LGPL-2.1.txt FFmpeg-LICENSE.md" \
       bash /checks/release-gate.sh /image /nvidia-ref \
  && libs=(/opt/transcribe/lib/libtranscribe.so /opt/cuda/lib/libcudart.so.13 /opt/cuda/lib/libcublas.so.13 /opt/cuda/lib/libcublasLt.so.13) \
  && for f in /image/opt/transcribe/lib/libggml*.so*; do libs+=("${f#/image}"); done \
@@ -311,5 +327,5 @@ LABEL org.opencontainers.image.title="gigaam-server-cuda" \
       org.opencontainers.image.source="https://github.com/opwerm/model-servers" \
       org.opencontainers.image.version="$RELEASE" \
       org.opencontainers.image.revision="$REVISION" \
-      org.opencontainers.image.licenses="MIT AND LGPL-2.1-or-later AND BSL-1.0 AND Unicode-3.0 AND BSD-3-Clause AND LicenseRef-NVIDIA-CUDA-EULA" \
+      org.opencontainers.image.licenses="MIT AND LGPL-2.1-or-later AND BSL-1.0 AND Unicode-3.0 AND BSD-3-Clause AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND LicenseRef-NVIDIA-CUDA-EULA" \
       org.opencontainers.image.description="Speech to text with GigaAM Multilingual v2 (transcribe.cpp, CUDA) for a Jetson Orin. The NVIDIA files in /opt/cuda/lib are not MIT: see /licenses/NVIDIA.md"
