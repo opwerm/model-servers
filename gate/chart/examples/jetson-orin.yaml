@@ -4,8 +4,8 @@
 runtimeClassName: nvidia
 nodeSelector:
   kubernetes.io/hostname: my-orin
-# The group of /dev/nvmap on the node, or the engines get no GPU:
-# `stat -c %g /dev/nvmap`.
+# The group of /dev/nvmap on the node, `stat -c %g /dev/nvmap`: needed where
+# the device is closed to other users (mode 0440), not on every node.
 podSecurityContext:
   supplementalGroups: [26]
 modelsVolume:
@@ -38,10 +38,16 @@ settings:
       args: ["--model", "/models/speech.bin"]
       memory_mib: 1500
       memory_source: "example, not measured"
+    - name: speech-gigaam
+      engine: gigaam
+      args: ["--model", "/models/gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf"]
+      memory_mib: 2000
+      memory_source: "example, not measured"
   # Models of one set may be there at the same time.
   sets:
     - [big-chat, small-embed]
     - [small-embed, speech]
+    - [small-embed, speech-gigaam]
 networkPolicy:
   ingressFrom:
     - namespaceSelector:

@@ -60,7 +60,7 @@ jobs:
               if grep -qE '^(layout/|\.dockerignore$|LICENSE$)' <<<"$files"; then
                 layout=true
               fi
-              if grep -qE '^(gate/|whisper/cuda/|\.dockerignore$|LICENSE$|scripts/(check-libs|release-gate)\.sh$)' <<<"$files"; then
+              if grep -qE '^(gate/|gigaam/|whisper/cuda/|\.dockerignore$|LICENSE$|scripts/(check-libs|release-gate)\.sh$)' <<<"$files"; then
                 gate=true
               fi
               if grep -qE '^(gigaam/|whisper/LICENSES/|\.dockerignore$|LICENSE$)' <<<"$files"; then

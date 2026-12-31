@@ -55,9 +55,10 @@ terminationGracePeriodSeconds: 60
 # largest set of your models needs, after you measured it.
 resources: {}
 
-# /tmp holds uploads too large to keep in memory and what whisper-server writes,
-# and is the only place the gate can write. Not measured.
-tmpSizeLimit: 256Mi
+# /tmp holds uploads too large to keep in memory and what whisper-server and
+# gigaam-server write, and is the only place the gate can write. Going over the
+# limit evicts the whole pod (gate/SETTINGS.md, "/tmp"). Not measured.
+tmpSizeLimit: 1Gi
 
 service:
   type: ClusterIP

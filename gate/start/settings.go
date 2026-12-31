@@ -40,6 +40,7 @@ type Model struct {
 const (
 	engineLlama   = "llama"
 	engineWhisper = "whisper"
+	engineGigaAM  = "gigaam"
 
 	defaultLoadTimeoutS  = 600
 	defaultMaxRequestMiB = 64
@@ -103,6 +104,11 @@ var allowedFlags = map[string]map[string]follows{
 			"-nf", "--no-fallback", "-nt", "--no-timestamps", "-dl", "--detect-language", "--carry-initial-prompt",
 			"-fa", "--flash-attn", "-nfa", "--no-flash-attn", "-sns", "--suppress-nst",
 			"-nlp", "--no-language-probabilities", "--vad"),
+	),
+	// Not --vad and --ffmpeg: the image's own. Not --listen.
+	engineGigaAM: merge(
+		flags(theModel, "--model"),
+		flags(oneValue, "--threads", "--max-bytes", "--max-seconds", "--max-work-seconds", "--read-timeout"),
 	),
 }
 
@@ -245,8 +251,8 @@ func (s Settings) check() error {
 }
 
 func (m Model) check() error {
-	if m.Engine != engineLlama && m.Engine != engineWhisper {
-		return errors.New("engine is neither llama nor whisper")
+	if allowedFlags[m.Engine] == nil {
+		return errors.New("engine is not llama, whisper or gigaam")
 	}
 	if m.MemoryMiB <= 0 || m.MemoryMiB > maxMiB {
 		return errors.New("memory_mib must be above 0")

@@ -73,7 +73,7 @@ has gate '"api_key_file": "/etc/gate-keys/api-key"'
 hasnot gate "upstream_key_file"
 hasnot gate "path: upstream-key"
 has gate "emptyDir: {}"
-has gate "sizeLimit: 256Mi"
+has gate "sizeLimit: 1Gi"
 hasnot gate "runtimeClassName"
 hasnot gate "supplementalGroups"
 hasnot gate-orin "ingress: []"

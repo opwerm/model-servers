@@ -1,18 +1,24 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
-# The gate: llama-swap in front of llama-server and whisper-server, with CUDA
-# 13.2 for a Jetson Orin with JetPack 7.2. arm64 only. The build context is the
+# The gate: llama-swap in front of llama-server, whisper-server and
+# gigaam-server, with CUDA 13.2 for a Jetson Orin with JetPack 7.2. arm64 only. The build context is the
 # root of the repository.
 #
 # Targets:
 #   image    the gate without any model (the default, the last stage)
 #   smoke    the same plus the checks; the build fails if one fails
-#   source   the sources of the LGPL parts, for a release
+#   source   the sources of the image's Debian packages and of FFmpeg, and the
+#            recipe, for a release
 #   llama-swap-binary   llama-swap alone, for this machine: the tests use it
 #
 # whisper-server, ffmpeg and NVIDIA's three libraries are taken from this
 # repository's released whisper-server image, by digest: the same bytes, not a
 # second build of them. llama-server and llama-swap are built here.
+#
+# gigaam-server (the engine, its Python start program, its voice detector and
+# its ffmpeg) is taken from the released gigaam-server-cuda image the same way,
+# without that image's copy of NVIDIA's libraries: the build compares them with
+# the ones here and fails when they differ.
 #
 # The image holds files of NVIDIA that are not open source: see
 # gate/LICENSES/NVIDIA.md. Nothing of NVIDIA's runs on the build machine except
@@ -23,6 +29,7 @@
 ARG BASE_IMAGE=docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 ARG GO_IMAGE=docker.io/library/golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
 ARG WHISPER_IMAGE=ghcr.io/opwerm/whisper-server:v1.9.6-r2@sha256:430f23ae90b44c03a060edbc730507c30ad12dc9678ef3501970f9695126b8df
+ARG GIGAAM_IMAGE=ghcr.io/opwerm/gigaam-server-cuda:v0.1.0-r1@sha256:1a0c9062c329e042c061665890fa63e3598dbca8adfd95fcbe5245b3722b1905
 
 # The same values as whisper/Dockerfile (scripts/lint.sh compares them). The
 # packages and their SHA-256 are in whisper/cuda/packages.sha256.
@@ -239,7 +246,16 @@ COPY --from=llama-swap /out/llama-swap /llama-swap
 # hadolint ignore=DL3029
 FROM --platform=linux/arm64 ${WHISPER_IMAGE} AS whisper-release
 
+# hadolint ignore=DL3029
+FROM --platform=linux/arm64 ${GIGAAM_IMAGE} AS gigaam-release
+
 FROM ${BASE_IMAGE} AS final
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# gigaam-server is a Python program.
+RUN apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends python3 \
+ && rm -rf /var/lib/apt/lists/* \
+ && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 COPY --from=llama-swap      /out/llama-swap                /usr/local/bin/llama-swap
 COPY --from=gate-start      /out/gate-start                /usr/local/bin/gate-start
 # Each engine in a directory of its own.
@@ -248,18 +264,29 @@ COPY --from=whisper-release /usr/local/bin/whisper-server  /opt/whisper/whisper-
 # whisper-server calls `ffmpeg` by name.
 COPY --from=whisper-release /usr/local/bin/ffmpeg          /usr/local/bin/ffmpeg
 COPY --from=whisper-release /opt/cuda/lib/                 /opt/cuda/lib/
-# The whisper image's licence texts, then this image's own: its README.md and
+# gigaam-server, at the paths of its own image: it uses NVIDIA's libraries
+# above. Its ffmpeg is another build than whisper's and stays beside it.
+COPY --from=gigaam-release  /opt/transcribe/               /opt/transcribe/
+COPY --from=gigaam-release  /opt/gigaam/                   /opt/gigaam/
+COPY --from=gigaam-release  /models/vad.bin                /opt/gigaam/vad.bin
+COPY --from=gigaam-release  /usr/local/bin/ffmpeg          /opt/gigaam/ffmpeg
+# The licence texts of the two images, then this image's own: its README.md and
 # NVIDIA.md replace theirs.
+COPY --from=gigaam-release  /licenses/                     /licenses/
 COPY --from=whisper-release /licenses/                     /licenses/
-COPY gate/LICENSES/                                        /licenses/
+# --chmod: a checkout with umask 002 has files that the group may write.
+COPY --chmod=644 gate/LICENSES/NVIDIA.md gate/LICENSES/README.md /licenses/
 COPY --from=llama           /out/                          /licenses/
 COPY --from=gate-start      /out/Go-BSD-3-Clause.txt       /licenses/
 COPY --from=llama-swap      /out/llama-swap-MIT.txt /out/llama-swap-third-party.txt /licenses/
-COPY LICENSE                                               /licenses/model-servers-MIT.txt
+COPY --chmod=644 LICENSE                                   /licenses/model-servers-MIT.txt
 # libcuda.so.1 is not here: the node's driver brings it. The nvidia runtime
 # injects nothing unless NVIDIA_VISIBLE_DEVICES is set.
 ENV LD_LIBRARY_PATH=/opt/cuda/lib \
-    NVIDIA_VISIBLE_DEVICES=all
+    NVIDIA_VISIBLE_DEVICES=all \
+    PYTHONPATH=/opt/transcribe/site \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TRANSCRIBE_LIBRARY=/opt/transcribe/lib/libtranscribe.so
 USER 65532:65532
 WORKDIR /tmp
 EXPOSE 8080
@@ -271,12 +298,24 @@ ENTRYPOINT ["/usr/local/bin/gate-start"]
 # read the files of the image. The gate compares NVIDIA's libraries from the
 # whisper image with the packages that llama-server was built against.
 FROM toolchain AS release-gate
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 COPY --from=final / /image/
 COPY scripts/check-libs.sh scripts/release-gate.sh /checks/
-RUN bash /checks/release-gate.sh /image /nvidia-ref \
- && bash /checks/check-libs.sh /image \
+# NVIDIA's libraries are here once, from the whisper image. gigaam-server was
+# built against its own image's copy: the two must be the same files.
+COPY --from=gigaam-release /opt/cuda/lib/ /gigaam-cuda/
+RUN diff <(ls /image/opt/cuda/lib) <(ls /gigaam-cuda) \
+ && for f in /gigaam-cuda/*; do \
+      cmp "$f" "/image/opt/cuda/lib/${f##*/}" \
+        || { echo "gate: ${f##*/} of the GigaAM image differs from the whisper image's" >&2; exit 1; }; \
+    done \
+ && LICENCE_TEXTS="NVIDIA.md NVIDIA-CUDA-EULA.txt CCCL-LICENSE.txt README.md model-servers-MIT.txt whisper.cpp-MIT.txt whisper-server-third-party.txt Whisper-model-OpenAI-MIT.txt Silero-VAD-MIT.txt FFmpeg-LGPL-2.1.txt FFmpeg-LICENSE.md llama.cpp-MIT.txt llama-server-third-party.txt llama-swap-MIT.txt llama-swap-third-party.txt Go-BSD-3-Clause.txt transcribe.cpp-MIT.txt ggml-MIT.txt miniz-MIT.txt GigaAM-MIT.txt tinyBLAS-MIT.txt yarn-MIT.txt Sleef-BSL-1.0.txt Arm-optimized-routines-MIT.txt Unicode-3.0.txt" \
+      bash /checks/release-gate.sh /image /nvidia-ref \
+ && libs=(/opt/transcribe/lib/libtranscribe.so) \
+ && for f in /image/opt/transcribe/lib/libggml*.so*; do libs+=("${f#/image}"); done \
+ && LIBDIRS=/opt/transcribe/lib bash /checks/check-libs.sh /image \
       /usr/local/bin/llama-swap /usr/local/bin/gate-start /usr/local/bin/ffmpeg \
-      /opt/llama/llama-server /opt/whisper/whisper-server \
+      /opt/llama/llama-server /opt/whisper/whisper-server /opt/gigaam/ffmpeg /usr/bin/python3 "${libs[@]}" \
       /opt/cuda/lib/libcudart.so.13 /opt/cuda/lib/libcublas.so.13 /opt/cuda/lib/libcublasLt.so.13 \
  && touch /passed
 
@@ -284,20 +323,24 @@ RUN bash /checks/release-gate.sh /image /nvidia-ref \
 # is for systems with NVIDIA GPUs.
 FROM final AS smoke
 COPY --from=release-gate /passed /smoke/gate-passed
-COPY gate/smoke.sh /smoke/smoke.sh
+COPY gate/smoke.sh gate/smoke-gigaam.sh /smoke/
 # Runs as the image's user, which the script checks.
 RUN --network=none ["/bin/bash", "/smoke/smoke.sh"]
 
-# The sources of the LGPL parts, with the build recipe.
-FROM fetch AS source-fetch
-SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
- && apt-get -o Acquire::Retries=5 update \
- && apt-get -o Acquire::Retries=5 install -y --no-install-recommends dpkg-dev \
- && mkdir -p /source/glibc
-WORKDIR /source/glibc
-RUN apt-get -o Acquire::Retries=5 source --download-only "glibc=$(dpkg-query -W -f='${source:Version}' libc6)"
+# The Debian packages of the image, as the image itself lists them.
+FROM final AS packages
+COPY --chmod=0644 scripts/debian-sources.sh /tmp/debian-sources.sh
+RUN ["/bin/sh", "/tmp/debian-sources.sh", "list", "/tmp/packages"]
 
+# The source package of each of them. Sources are the same for every
+# architecture, so this runs on the build machine's own.
+FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS source-fetch
+COPY scripts/debian-sources.sh /debian-sources.sh
+COPY --from=packages /tmp/packages /packages
+RUN ["/bin/sh", "/debian-sources.sh", "fetch", "/packages", "/source/debian"]
+
+# The sources of every Debian package in the image and of FFmpeg, with the
+# build recipe.
 FROM scratch AS source
 COPY --from=source-fetch /source/ /
 COPY --from=ffmpeg-source /ffmpeg.tar.xz /ffmpeg/
@@ -305,6 +348,8 @@ COPY LICENSE .dockerignore /recipe/
 COPY scripts/ /recipe/scripts/
 COPY whisper/ /recipe/whisper/
 COPY gate/ /recipe/gate/
+# gigaam's ffmpeg is built by its own recipe.
+COPY gigaam/ /recipe/gigaam/
 
 FROM final AS image
 ARG RELEASE=dev
@@ -313,5 +358,5 @@ LABEL org.opencontainers.image.title="model-gate" \
       org.opencontainers.image.source="https://github.com/opwerm/model-servers" \
       org.opencontainers.image.version="$RELEASE" \
       org.opencontainers.image.revision="$REVISION" \
-      org.opencontainers.image.licenses="MIT AND LGPL-2.1-or-later AND LicenseRef-NVIDIA-CUDA-EULA" \
-      org.opencontainers.image.description="llama-swap with llama-server and whisper-server, with CUDA for a Jetson Orin. The NVIDIA files in /opt/cuda/lib are not MIT: see /licenses/NVIDIA.md"
+      org.opencontainers.image.licenses="MIT AND LGPL-2.1-or-later AND BSL-1.0 AND Unicode-3.0 AND BSD-3-Clause AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND LicenseRef-NVIDIA-CUDA-EULA" \
+      org.opencontainers.image.description="llama-swap with llama-server, whisper-server and gigaam-server, with CUDA for a Jetson Orin. The NVIDIA files in /opt/cuda/lib are not MIT: see /licenses/NVIDIA.md"

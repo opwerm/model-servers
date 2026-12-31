@@ -25,7 +25,7 @@ A model:
 | field | meaning |
 |---|---|
 | `name` | what a request names: letters, digits, dot, dash, underscore |
-| `engine` | `llama` or `whisper` |
+| `engine` | `llama`, `whisper` or `gigaam` ([below](#the-gigaam-engine)) |
 | `args` | the engine's own flags; `--model` with an existing file is required |
 | `memory_mib` | the memory this model needs with these flags, above 0 |
 | `memory_source` | where the number comes from, for example the date and how it was measured |
@@ -74,11 +74,42 @@ Set by the gate:
   --fit off --cache-ram 0`, a loopback address, and `--alias <name>`, so that
   the engine's answers and `/props` name the model as the settings do
 - whisper: `--inference-path /v1/audio/transcriptions --convert --tmp-dir /tmp`,
-  and a loopback address
+  a loopback address, and `MALLOC_ARENA_MAX=2` in its environment, which the
+  whisper image sets and which would be lost here (less memory is kept after
+  long recordings)
+- gigaam: `--vad /opt/gigaam/vad.bin --ffmpeg /opt/gigaam/ffmpeg`, and a
+  loopback address. Allowed in `args` besides `--model`: `--threads`,
+  `--max-bytes`, `--max-seconds`, `--max-work-seconds`, `--read-timeout`
+  ([`../gigaam/SETTINGS.md`](../gigaam/SETTINGS.md))
 
 Arguments with `'`, `$` or a control character are refused. Variables of the
 environment that begin with `LLAMA_`, `GGML_` or `WHISPER_` are not passed to
 the engines.
+
+## The gigaam engine
+
+gigaam-server ([`../gigaam/README.md`](../gigaam/README.md)) with the encoder
+on the GPU, for `POST /v1/audio/transcriptions`. **It has not run on a GPU as
+this image.**
+
+| | |
+|---|---|
+| start | a Python program; ready when its `/health` answers 200 (503 while it loads) |
+| stop | SIGTERM, and it ends at once. A swap waits until the process has ended before the next model starts, so its memory is given back first ([Stopping](#stopping)) |
+| an error of the engine | that request gets 500 and the server ends (exit code 70). The next request for the model starts it afresh |
+| a crash inside CUDA | the request gets 502; the next one starts it afresh |
+| no GPU | it does not start: the request gets 500, the gate's log says `starting <model> failed`. The reason, `cannot run on CUDA`, is there only with `log_engines` |
+| requests while it ends | 503 from the server, or 502 when it is just gone |
+| `/tmp` | a recording is decoded there: two hours, the longest by default, are about 460 MB ([`/tmp`](#tmp)) |
+
+Nothing is started again on its own, so a model that cannot run does not loop:
+each request for it gets an error.
+
+After an error the server ends once its answers have reached their clients:
+normally at once, after up to about 90 s in the worst case.
+
+No `memory_mib` is given for it here: measure your own, with your model file and
+the longest recordings you send, and with the other models of its set loaded.
 
 ## Fixed in llama-swap's configuration
 
@@ -100,7 +131,33 @@ no queued request needs this model to leave, both at the start of a request and
 where the queue is drained. The image builds llama-swap from source, so it can
 carry such a patch; offer the change to its authors too. Test `b2` fails when a new release behaves differently.
 
+## `/tmp`
+
+The only place the gate can write, limited by the chart's `tmpSizeLimit`, 1Gi by
+default. **Going over the limit evicts the whole pod**: every model, and every
+request under way, not only the one that filled it.
+
+What a recording takes there while it is transcribed, computed and not measured:
+the upload, and its decoded copy.
+
+| engine | decoded copy | what 1Gi holds |
+|---|---|---|
+| gigaam | about 220 MiB an hour | about 4 hours; its `--max-seconds` is 2 hours by default, about 460 MB |
+| whisper | about 110 MiB an hour | about 8 hours; it has no limit of length of its own |
+
+The hours leave room for the upload, at most `max_request_mib`. What runs at
+the same time shares the limit: one recording for each speech model of a set,
+and uploads that llama-swap holds there while it reads them. A compressed
+upload of 64 MiB can be many hours long, so raise `tmpSizeLimit` before you
+raise `max_request_mib` or send longer recordings.
+
 ## Stopping
+
+A model that has to make room gets SIGTERM, sent to its process group, and
+SIGKILL 10 seconds later if the engine is still there; when the engine has
+gone, what is left of its group is killed at once (`gate-start` is
+llama-swap's `cmdStop`). Without that, llama-swap would wait `load_timeout_s`,
+ten minutes by default, for an engine that does not end.
 
 On SIGTERM llama-swap gives running requests 30 seconds, then stops the engines;
 after 35 seconds it exits in any case. The chart's

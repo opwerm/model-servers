@@ -176,6 +176,7 @@ func TestWrites(t *testing.T) {
 	model(s, 2)["upstream"] = true
 	model(s, 2)["args"] = args("-m", h.path("model.gguf"), "--seed", "-1", "--reranking", "-np", "1", "--reasoning", "off")
 	s["upstream_key_file"] = h.path("upstream-key")
+	h.p.self = "/usr/local/bin/gate-start"
 	argv, err := h.prepare(t, marshal(t, s))
 	if err != nil {
 		t.Fatal(err)
@@ -226,6 +227,16 @@ func TestWrites(t *testing.T) {
 		}
 		if m["concurrencyLimit"] != 2.0 || m["ttl"] != 0.0 {
 			t.Error(name, m)
+		}
+		if m["cmdStop"] != "'/usr/local/bin/gate-start' stop-engine ${PID}" {
+			t.Error(name, "cmdStop:", m["cmdStop"])
+		}
+		wantEnv := "null"
+		if name == "speech" {
+			wantEnv = `["MALLOC_ARENA_MAX=2"]`
+		}
+		if env := marshal(t, m["env"]); env != wantEnv {
+			t.Error(name, "env:", env)
 		}
 	}
 	k, raw := read(keys)

@@ -14,23 +14,33 @@ this directory.
 | llama.cpp with ggml (`llama-server`), built from the unchanged commit | MIT | `llama.cpp-MIT.txt` |
 | code of others inside `llama-server` | MIT and others | `llama-server-third-party.txt` |
 | whisper.cpp with ggml (`whisper-server`), changed by one patch | MIT | `whisper.cpp-MIT.txt`, `whisper-server-third-party.txt` |
-| `ffmpeg`, built from the unchanged FFmpeg release | LGPL 2.1 or later | `FFmpeg-LGPL-2.1.txt`, `FFmpeg-LICENSE.md` |
-| Debian 13 and its packages, among them glibc (LGPL) | each package's own | `/usr/share/doc/*/copyright` |
+| `ffmpeg`, built from the unchanged FFmpeg release, one build for `whisper-server` and one for gigaam-server (`/opt/gigaam/ffmpeg`) | LGPL 2.1 or later | `FFmpeg-LGPL-2.1.txt`, `FFmpeg-LICENSE.md` |
+| gigaam-server, this repository's program | MIT | `model-servers-MIT.txt` |
+| transcribe.cpp with ggml, miniz and other code (`/opt/transcribe`) | MIT and others | `transcribe.cpp-MIT.txt`, `ggml-MIT.txt`, `miniz-MIT.txt`, `GigaAM-MIT.txt`, `tinyBLAS-MIT.txt`, `yarn-MIT.txt`, `Sleef-BSL-1.0.txt`, `Arm-optimized-routines-MIT.txt`, `Unicode-3.0.txt` |
+| NVIDIA's Thrust, CUB and libcu++ (CCCL), compiled into the programs that run on CUDA | Apache 2.0, BSD 3-clause, Apache 2.0 with the LLVM exception | `CCCL-LICENSE.txt` |
+| the voice detector Silero VAD (`/opt/gigaam/vad.bin`) | MIT | `Silero-VAD-MIT.txt` |
+| Debian 13 and its packages, among them Python and glibc (LGPL) | each package's own | `/usr/share/doc/*/copyright` |
 
-`whisper-server`, `ffmpeg`, the three NVIDIA libraries and their texts come
-from the released whisper-server image of this repository. Two texts come with
-them that are about models, `Whisper-model-OpenAI-MIT.txt` and
-`Silero-VAD-MIT.txt`: **this image holds no model.**
+`whisper-server`, its `ffmpeg`, the three NVIDIA libraries and their texts come
+from the released whisper-server image of this repository; gigaam-server, its
+`ffmpeg`, the voice detector and their texts from the released
+gigaam-server-cuda image. One text comes with them that is about a model that is
+not here, `Whisper-model-OpenAI-MIT.txt`: **this image holds no model but the
+voice detector.**
 
 llama-swap's own release binaries carry a web page made of JavaScript packages.
 The binary here is built without it (the build tags `embed_ui` and `embed_src`
 are not set), so none of them is in the image.
 
-## Sources of the LGPL parts
+## Sources
 
 The `source` target of `gate/Dockerfile` gives the FFmpeg source tarball, the
-source of the Debian glibc package of the base image, and the recipe
-(Dockerfiles, scripts). A release carries them as files beside it, and the
-recipe of the released whisper-server image that `ffmpeg` comes from. FFmpeg and
-whisper-server link glibc dynamically, so you can replace it, and you can put
-your own binary over `/usr/local/bin/ffmpeg` in an image of your own.
+Debian source package of **every** Debian package in the image, GPL and LGPL
+ones among them, in the version that the image holds, and of the sources that
+Debian names as built into one of them (`Built-Using`), and the recipe
+(Dockerfiles, scripts). A release carries them as files beside it (the Debian
+ones in `debian-sources.tar`, listed in its `debian/packages.list`), and the
+recipes of the two released images that the `ffmpeg` binaries come from. FFmpeg
+and whisper-server link glibc dynamically, so you can replace it, and you can
+put your own binary over `/usr/local/bin/ffmpeg` or `/opt/gigaam/ffmpeg` in an
+image of your own.
