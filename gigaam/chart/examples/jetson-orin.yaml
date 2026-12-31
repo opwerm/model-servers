@@ -9,8 +9,8 @@ image:
 runtimeClassName: nvidia
 nodeSelector:
   kubernetes.io/hostname: my-orin
-# The group of /dev/nvmap on the node, or the server gets no GPU:
-# `stat -c %g /dev/nvmap`.
+# The group of /dev/nvmap on the node, `stat -c %g /dev/nvmap`: needed where
+# the device is closed to other users (mode 0440), not on every node.
 podSecurityContext:
   supplementalGroups: [26]
 # One GPU: the old pod goes before the new one comes.

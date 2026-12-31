@@ -139,18 +139,22 @@ It never goes to the processor instead:
 - an error inside CUDA itself ends the process at once, in ggml: the client sees
   a closed connection.
 
-**Not measured with this image yet.** A trial build with the same engine, on a
-Jetson Orin NX, 2026-12-31: 4.4 s for one minute of speech, at most 1.6 GB for
-the container, one processor core busy (only the encoder is on the graphics
-chip). The memory limit is 2 GiB. Not measured: together with another model
-loaded.
+**Tested on a Jetson Orin Nano Super** (JetPack 7.2): the texts are right, and
+without the graphics chip it refuses to start.
+
+**No figures of this image are given here yet.** A trial build with the same
+engine, on a Jetson Orin NX, 2026-12-31: 4.4 s for one minute of speech, at
+most 1.6 GB for the container, one processor core busy (only the encoder is on
+the graphics chip). The memory limit is 2 GiB. Not measured: together with
+another model loaded.
 
 Install it with the same chart and
 [`chart/examples/jetson-orin.yaml`](chart/examples/jetson-orin.yaml): the image,
-the runtime class `nvidia`, and the group of `/dev/nvmap`, without which there
-is no GPU. **Before a new image goes to work, start it once on the Orin:** no
-build machine runs it on a GPU. The log must say `ready build=...-cuda-...`, and
-a recording must give the right text.
+the runtime class `nvidia`, and, where `/dev/nvmap` on the node is closed to
+other users (`root:video`, mode 0440), that device's group. On the tested
+machine the group was not needed. **Before a new image goes to work, start it
+once on the Orin:** no build machine runs it on a GPU. The log must say
+`ready build=...-cuda-...`, and a recording must give the right text.
 
 Build, on amd64 with QEMU for arm64: `just smoke-gigaam-cuda`. It runs the
 release gate (licence texts, NVIDIA's three files identical to their packages,
