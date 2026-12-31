@@ -88,7 +88,8 @@ jobs:
           sh scripts/oci-sbom.sh dist/image.oci.tar "$files/whisper-server-$RELEASE.debian.spdx.json"
           sh scripts/sbom.sh "$RELEASE" >"$files/whisper-server-$RELEASE.built.cdx.json"
           cp source/ffmpeg/ffmpeg.tar.xz "$files/ffmpeg-$(sed -n 's/^ARG FFMPEG_VERSION=//p' whisper/Dockerfile).tar.xz"
-          tar -C source -czf "$files/glibc-debian-source.tar.gz" glibc
+          # Every Debian package of the image. Packed already: no compression.
+          tar -C source -cf "$files/debian-sources.tar" debian
           tar -C source -czf "$files/whisper-server-$RELEASE.recipe.tar.gz" recipe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -162,7 +163,8 @@ jobs:
 
           **The image holds NVIDIA files that are not open source** (libcudart,
           libcublas, libcublasLt), under the NVIDIA CUDA Toolkit EULA: see NVIDIA.md.
-          Sources of the LGPL parts and the build recipe are attached.
+          The sources of FFmpeg and of every Debian package in the image, and
+          the build recipe, are attached.
           whisper.cpp is changed by two patches (whisper/require-gpu.patch and
           whisper/uploads.patch, in the recipe).
           EOF
