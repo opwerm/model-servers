@@ -4,6 +4,9 @@ error. smoke-cuda.sh runs it inside the gigaam-server-cuda image."""
 
 import http.client
 import json
+import os
+import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -139,7 +142,8 @@ class Build(Files):
 
     def test_it_has_what_the_processor_engine_has(self):
         module = fake()[0]
-        self.assertEqual(set(vars(self.engine(module))) - {"failed"}, set(vars(self.engine(module, server.Engine))))
+        self.assertEqual(set(vars(self.engine(module))) - {"failed", "failed_by"},
+                         set(vars(self.engine(module, server.Engine))))
 
 
 class Switch(unittest.TestCase):
@@ -194,8 +198,9 @@ class Failure(Files):
         answer, ended, engine = self.serve(run)
         self.assertEqual(answer, (500, {"error": "failed"}))
         self.assertEqual(ended, [cuda.EXIT_AFTER_ERROR])
-        with self.assertRaises(cuda.Failed):  # nothing more on this engine
+        with self.assertRaises(server.Refused) as caught:  # nothing more on this engine
             engine.transcribe(None, 0, "", 0, lambda: False)
+        self.assertEqual(caught.exception.status, 503)
 
     def test_an_error_after_the_time_is_over_still_ends_it(self):
         def run():
@@ -203,7 +208,7 @@ class Failure(Files):
             raise Error("late and broken")
 
         answer, ended, _ = self.serve(run, work_seconds=0.2)
-        self.assertEqual(answer, (408, {"error": "timeout"}))
+        self.assertEqual(answer, (500, {"error": "failed"}))  # not the recording's 408
         self.assertEqual(ended, [cuda.EXIT_AFTER_ERROR])
 
     def test_a_stopped_run_and_a_good_one_do_not_end_it(self):
@@ -215,6 +220,128 @@ class Failure(Files):
         self.assertEqual((answer[0], ended), (408, []))
         answer, ended, _ = self.serve(None)
         self.assertEqual((answer[0], ended), (200, []))
+
+
+def child(mode, directory):
+    """The server with the real end of the process, in a process of its own. Its
+    engine fails at the first recording; with mode "large" at the second, after
+    an answer of 16 MiB."""
+    runs = []
+
+    def run():
+        runs.append(1)
+        if mode == "large" and len(runs) == 1:
+            return types.SimpleNamespace(text="w" * (16 << 20))
+        print("failing", file=sys.stderr, flush=True)
+        raise Error("out of memory")
+
+    def decode(ffmpeg, source, target, max_seconds, timeout):
+        target.write_bytes(bytes(4 * RATE))
+        return RATE
+
+    files = [Path(directory, name) for name in ("model", "vad", "ffmpeg")]
+    for file in files:
+        file.write_bytes(b"a")
+    module = fake(run=run)[0]
+    with unittest.mock.patch.dict(sys.modules, {"transcribe_cpp": module}), \
+            unittest.mock.patch.object(server, "libraries", lambda: []), \
+            unittest.mock.patch.object(cuda, "nvidia_libraries", lambda: []):
+        engine = cuda.CudaEngine(files[0], files[1], 4, files[2])
+    server.decode = decode
+    if mode == "slow":  # time between the error and its answer
+        leave = tempfile.TemporaryDirectory.__exit__
+        tempfile.TemporaryDirectory.__exit__ = lambda *args: (time.sleep(1), leave(*args))[1]
+    served = server.TCPServer(("127.0.0.1", 0), cuda.Handler)
+    served.configure(test.FFMPEG)
+    served.engine = engine
+    print(served.server_address[1], file=sys.stderr, flush=True)
+    served.serve_forever(0.05)
+
+
+class End(unittest.TestCase):
+    """What other clients see while the server ends after an error. The server is
+    a process of its own, and it really ends."""
+
+    def start(self, mode):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        # Its own TMPDIR: at its end the server removes what it finds there.
+        environment = dict(os.environ, TMPDIR=directory.name, PYTHONPATH=os.pathsep.join(sys.path))
+        process = subprocess.Popen(
+            [sys.executable, "-c", f"import test_cuda; test_cuda.child({mode!r}, {directory.name!r})"],
+            env=environment, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(process.stderr.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        for line in process.stderr:
+            if line.strip().isdigit():
+                return process, int(line)
+        self.fail("the server did not start")
+
+    def ask(self, port, method="POST", path="/v1/audio/transcriptions", small=False):
+        """Sends a request and returns the socket, to be read with `answer`."""
+        headers, body = test.form(b"sound", response_format="json") if method == "POST" else ({}, b"")
+        client = socket.socket()
+        self.addCleanup(client.close)
+        if small:  # a reader that takes little: the server has to wait for it
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        client.settimeout(30)
+        client.connect(("127.0.0.1", port))
+        lines = [f"{method} {path} HTTP/1.1", "Host: x", f"Content-Length: {len(body)}"]
+        lines += [f"{name}: {value}" for name, value in headers.items() if name.lower() != "content-length"]
+        client.sendall("\r\n".join(lines).encode() + b"\r\n\r\n" + body)
+        return client
+
+    def answer(self, client):
+        """The status, and the body if all of it arrived."""
+        response = http.client.HTTPResponse(client)
+        try:
+            response.begin()
+            return response.status, response.read()
+        except (OSError, http.client.HTTPException) as error:
+            return type(error).__name__, b""
+        finally:  # as a client does: the server reads until it has closed
+            response.close()
+            client.close()
+
+    def wait_for(self, process, text):
+        for line in process.stderr:
+            if text in line:
+                return
+        self.fail(f"no {text!r} in the log")
+
+    def test_other_requests_do_not_end_it_before_the_failed_one_is_answered(self):
+        process, port = self.start("slow")
+        first = self.ask(port)
+        self.wait_for(process, "failing")
+        wrong = self.answer(self.ask(port, path="/x"))[0]
+        health = self.answer(self.ask(port, "GET", "/health"))[0]
+        third = self.answer(self.ask(port))[0]
+        self.assertEqual((wrong, health, third), (404, 503, 503))
+        self.assertEqual(self.answer(first), (500, b'{"error":"failed"}'))
+        self.assertEqual(process.wait(20), cuda.EXIT_AFTER_ERROR)
+
+    def test_a_client_that_has_gone_does_not_hold_the_end_back(self):
+        process, port = self.start("slow")
+        first = self.ask(port)
+        self.wait_for(process, "failing")
+        first.close()
+        self.assertEqual(process.wait(15), cuda.EXIT_AFTER_ERROR)
+
+    def test_an_answer_that_is_still_being_read_is_not_cut(self):
+        process, port = self.start("large")
+        large = self.ask(port, small=True)
+        self.assertTrue(large.recv(1, socket.MSG_PEEK))  # it is being sent
+        failed = self.ask(port)
+        self.assertEqual(self.answer(failed)[0], 500)
+        health = self.answer(self.ask(port, "GET", "/health"))[0]
+        third = self.answer(self.ask(port))[0]
+        self.assertEqual((health, third), (503, 503))
+        time.sleep(1)
+        self.assertIsNone(process.poll(), "it ended with an answer under way")
+        status, body = self.answer(large)
+        self.assertEqual((status, len(body)), (200, len('{"text":""}') + (16 << 20)))
+        self.assertEqual(process.wait(20), cuda.EXIT_AFTER_ERROR)
 
 
 if __name__ == "__main__":
