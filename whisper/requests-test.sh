@@ -20,9 +20,9 @@ fail() {
 	exit 1
 }
 
-start() { # start <temporary directory>
+start() { # start <temporary directory> [more flags]
 	"$server" --host 127.0.0.1 --port "$port" --inference-path /v1/audio/transcriptions \
-		--model "$model" --no-gpu --convert --tmp-dir "$1" >"$work/log" 2>&1 &
+		--model "$model" --no-gpu --convert --tmp-dir "$1" "${@:2}" >"$work/log" 2>&1 &
 	pid=$!
 	curl -fsS -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused "$url/health" || fail "it did not start"
 }
@@ -83,6 +83,46 @@ printf 'POST /v1/audio/transcriptions HTTP/1.1\r\nHost: x\r\nContent-Type: multi
 exec 3>&-
 sleep 1
 expect 200 "" "$audio/good/opus.ogg"
+# A form field that is not a number.
+got=$(curl -sS -o "$work/answer" -w '%{http_code}' -F "file=@$audio/good/opus.ogg" -F temperature=warm \
+	"$url/v1/audio/transcriptions")
+[ "$got" = 400 ] || fail "temperature=warm: status $got, not 400"
+grep -q 'should be a number' "$work/answer" || fail "temperature=warm: answer $(cat "$work/answer")"
+echo "ok: a form field that is not a number is 400"
+stop
+
+# The decoded sound has a limit: 413 above it, never a part.
+over='{"error":"the decoded audio is over the size limit of this server"}'
+start "$work/tmp" --max-decoded-bytes $((1024 * 1024))
+expect 200 "" "$audio/limit/under.wav"
+expect 413 "$over" "$audio/limit/over.wav" "$audio/limit/over.m4a" "$audio/limit/grows.wav"
+stop
+# A decoded file of exactly the limit is read; one byte more is not.
+for file in "$audio/good/opus.ogg" "$audio/good/tone.m4a"; do
+	ffmpeg -nostdin -v error -y -i "$file" -map 0:a:0 -vn -ar 16000 -ac 1 -c:a pcm_s16le "$work/size.wav"
+	size=$(wc -c <"$work/size.wav")
+	start "$work/tmp" --max-decoded-bytes "$size"
+	expect 200 "" "$file"
+	stop
+	start "$work/tmp" --max-decoded-bytes $((size - 1))
+	expect 413 "$over" "$file"
+	stop
+done
+
+# A decoder that ends with a fault of the server (EACCES, ENOENT, EMFILE) gives
+# 500 for an MP4 too; one that ends with a fault of the file (EINVAL), 400.
+mkdir "$work/bin"
+# shellcheck disable=SC2016 # $1 and $(cat ...) are for the script
+printf '#!/bin/sh\n[ "$1" = -version ] && exit 0\nexit "$(cat %s)"\n' "$work/code" >"$work/bin/ffmpeg"
+chmod +x "$work/bin/ffmpeg"
+PATH=$work/bin:$PATH start "$work/tmp"
+for code in 243:500 254:500 232:500 234:400; do
+	echo "${code%:*}" >"$work/code"
+	got=$(post "$audio/good/tone.m4a")
+	[ "$got" = "${code#*:}" ] || fail "decoder ends with ${code%:*}: status $got, not ${code#*:}"
+	empty "after the decoder ended with ${code%:*}"
+	echo "ok: decoder ends with ${code%:*}: $got"
+done
 stop
 
 # A fault of the server stays 500: the temporary directory cannot be written.

@@ -3,7 +3,7 @@
 runtimeClassName: nvidia
 nodeSelector:
   kubernetes.io/hostname: my-orin
-# The group of /dev/nvmap on the node, or the server gets no GPU:
+# The group of /dev/nvmap on the node, which may be needed for the GPU:
 # `stat -c %g /dev/nvmap`.
 podSecurityContext:
   supplementalGroups: [26]

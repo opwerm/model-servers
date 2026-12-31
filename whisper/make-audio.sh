@@ -2,7 +2,8 @@
 # make-audio.sh DIR: the files of the checks, so that no recording is kept in
 # the repository. DIR/good holds a second of sound in each container the server
 # takes; DIR/more other kinds of files it has to read; DIR/damaged what it has
-# to refuse with 400; DIR/unknown with 415.
+# to refuse with 400; DIR/unknown with 415; DIR/limit files around a limit on
+# the decoded sound.
 set -euo pipefail
 out=$1
 mkdir -p "$out/good" "$out/more" "$out/damaged" "$out/unknown"
@@ -177,6 +178,18 @@ for table in stts:4 stsc:4 stsz:8; do
 	printf '\x7f\xff\xff\xff' |
 		dd of="$damaged/huge_$name.m4a" bs=1 seek="$((at + 4 + ${table#*:}))" conv=notrunc status=none
 done
+
+# For a server whose limit on the decoded sound is 1 MiB, 32.7 s of it: a
+# second below, a second above, and a small file that grows when it is decoded
+# (200 samples at one a second).
+limit=$out/limit
+mkdir -p "$limit"
+long() { ff -f lavfi -i "sine=frequency=440:sample_rate=16000:duration=$1" -ac 1 "${@:2}"; }
+long 32 -c:a pcm_s16le "$limit/under.wav"
+long 33 -c:a pcm_s16le "$limit/over.wav"
+long 40 -c:a aac "$limit/over.m4a"
+zeros 400 >"$tmp/slow.raw"
+ff -f s16le -ar 1 -ac 1 -i "$tmp/slow.raw" -c:a pcm_s16le "$limit/grows.wav"
 
 unknown=$out/unknown
 printf '#EXTM3U\n/etc/hostname\n' >"$unknown/list.m3u8"

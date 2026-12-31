@@ -16,7 +16,7 @@ it**: nothing of NVIDIA's runs on a build machine. So before every new digest
 goes to work, start it once on the Orin:
 
 1. Install the chart with the new digest (one server at a time: there is no room
-   for two). Set the group of `/dev/nvmap`, see [Install](#install).
+   for two). The group of `/dev/nvmap` may be needed, see [Install](#install).
 2. The log must name the CUDA device. whisper.cpp here is **changed by one
    patch** ([`require-gpu.patch`](require-gpu.patch)): without `--no-gpu`, a
    server that finds no GPU, or cannot initialize it, does not start. It exits
@@ -43,8 +43,9 @@ not picked without one. Start from
 needs the NVIDIA container runtime.
 
 **The GPU's device group.** On JetPack `/dev/nvmap` belongs to `root:video` with
-mode 0440, and the server runs as 65532:65532, so the pod needs that group.
-Look the number up on the node, it can differ (26 on JetPack 7.2):
+mode 0440, and the server runs as 65532:65532, so the pod may need that group
+(it depends on the machine; without a GPU the server does not start, and says
+so). Look the number up on the node, it can differ (26 on JetPack 7.2):
 
 ```sh
 stat -c %g /dev/nvmap
@@ -61,8 +62,10 @@ Changes in `1.9.6-r3`:
 - MP4/M4A with AAC sound is read, also when its times go back a little.
 - MP2, Speex, and WAV with mu-law, A-law, ADPCM or 64-bit floating point are
   read.
-- A file the server cannot read is answered 415 or 400, not 500 (see
-  [Use](#use)).
+- A file the server cannot read is answered 415 or 400, not 500, and so is a
+  form field that is not a number (see [Use](#use)).
+- The decoded length of one upload is limited, and the chart's `/tmp` is larger:
+  2560 MiB, not 128 (see [Limits](#limits)).
 - The decoding of one file ends after 30 minutes of processor time.
 - `MALLOC_ARENA_MAX=2`: less memory is kept after long recordings
   ([`SETTINGS.md`](SETTINGS.md)).
@@ -84,13 +87,22 @@ is given, and the chart has `podSecurityContext.supplementalGroups`.
 | status | `{"error": ...}` | when |
 |---|---|---|
 | 400 | `the audio cannot be decoded` | one of the formats above, but damaged or without sound |
+| 400 | `a form field that should be a number is not` | as it says |
+| 413 | `the decoded audio is over the size limit of this server` | the recording is too long, see [Limits](#limits) |
 | 415 | `unsupported audio format` | not one of the formats above, or sound that the decoder does not have (ALAC, for one) |
 | 500 | `the audio could not be converted`, `failed to process audio` | a fault of the server |
 
-A cut or damaged MP4 is refused as a whole. A cut or damaged file of another
-format can give the text up to the damage, with status 200. So can files put
-one after the other in one Ogg: see
+Of an MP4, a decoder that runs out of memory answers 400, not 500: it ends the
+same way for a file that declares an impossibly large table.
+
+A cut or damaged MP4 is usually refused. A fragmented MP4 (some recorders write
+these) that is cut inside a later fragment can give the text up to there, with
+status 200. So can a cut or damaged file of another format, and files put one
+after the other in one Ogg: see
 [`SETTINGS.md`](SETTINGS.md#files-that-give-only-a-part).
+
+Gaps in the time line of an MP4 are closed up, so the times of the segments
+after a gap are earlier than in a player, by the length of the gap.
 - Settings and what they were measured with: [`SETTINGS.md`](SETTINGS.md).
 
 ## Limits
@@ -100,12 +112,15 @@ one after the other in one Ogg: see
   the clients.
 - One request at a time; the others wait.
 - `/health` says ok even if the voice detection model cannot be read.
-- There is no limit on the size or the length of an upload; limit what clients
-  send, and see [`SETTINGS.md`](SETTINGS.md) for the memory a long one needs.
+- **Decoded length.** The sound of one upload may be 1 GiB when decoded, about 9
+  hours (half that with `diarize`); a longer one is answered 413, and no part of
+  it is transcribed. The server flag is `--max-decoded-bytes`. Memory runs out
+  before that at the chart's limit: see
+  [`SETTINGS.md`](SETTINGS.md#the-limit-on-decoded-length).
+- The upload itself has no size limit; limit what clients send.
 - An upload and its decoded copy are in `/tmp` only while they are decoded, and
   removed also after a fault. What a killed server left is removed at the next
   start.
-- A form field that should be a number and is not gives 500.
 - With `response_format=verbose_json` the text is cut at 60 characters: join
   `segments[].text` with nothing between. The form field
   `token_timestamps=false` avoids the cut; the words then have no times.
