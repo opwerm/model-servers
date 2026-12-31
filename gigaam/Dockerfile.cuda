@@ -14,6 +14,8 @@
 # The image holds files of NVIDIA that are not open source: see
 # gigaam/nvidia/LICENSES/NVIDIA.md. Nothing of NVIDIA's runs on the build
 # machine except the compile tools, and no NVIDIA file is stripped or patched.
+# The engine's libggml-cuda.so, built here, holds code from headers of NVIDIA's
+# CCCL, which is open source: its licences go into the image (`cccl-licence`).
 
 # Build and runtime use the same Debian, so the C library is the same.
 ARG BASE_IMAGE=docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
