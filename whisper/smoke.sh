@@ -8,6 +8,9 @@ fail() { echo "smoke: FAIL: $*" >&2; exit 1; }
 
 [ "$(id -u):$(id -g)" = 65532:65532 ] || fail "runs as $(id -u):$(id -g), not 65532:65532"
 
+# Set in the image, so that freed memory of long files is not kept per thread.
+[ "${MALLOC_ARENA_MAX:-}" = 2 ] || fail "MALLOC_ARENA_MAX is '${MALLOC_ARENA_MAX:-}', not 2"
+
 special=$(find /usr/local/bin /opt/cuda /models /licenses -perm /6000)
 [ -z "$special" ] || fail "setuid or setgid: $special"
 
