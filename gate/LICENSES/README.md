@@ -13,7 +13,7 @@ this directory.
 | the Go standard library and runtime inside llama-swap and gate-start | BSD 3-clause | `Go-BSD-3-Clause.txt` |
 | llama.cpp with ggml (`llama-server`), built from the unchanged commit | MIT | `llama.cpp-MIT.txt` |
 | code of others inside `llama-server` | MIT and others | `llama-server-third-party.txt` |
-| whisper.cpp with ggml (`whisper-server`), changed by one patch | MIT | `whisper.cpp-MIT.txt`, `whisper-server-third-party.txt` |
+| whisper.cpp with ggml (`whisper-server`), changed by two patches, `require-gpu.patch` and `uploads.patch` of `whisper/` | MIT | `whisper.cpp-MIT.txt`, `whisper-server-third-party.txt` |
 | `ffmpeg`, built from the unchanged FFmpeg release, one build for `whisper-server` and one for gigaam-server (`/opt/gigaam/ffmpeg`) | LGPL 2.1 or later | `FFmpeg-LGPL-2.1.txt`, `FFmpeg-LICENSE.md` |
 | gigaam-server, this repository's program | MIT | `model-servers-MIT.txt` |
 | transcribe.cpp with ggml, miniz and other code (`/opt/transcribe`) | MIT and others | `transcribe.cpp-MIT.txt`, `ggml-MIT.txt`, `miniz-MIT.txt`, `GigaAM-MIT.txt`, `tinyBLAS-MIT.txt`, `yarn-MIT.txt`, `Sleef-BSL-1.0.txt`, `Arm-optimized-routines-MIT.txt`, `Unicode-3.0.txt` |

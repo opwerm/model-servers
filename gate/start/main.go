@@ -17,6 +17,10 @@ import (
 	"syscall"
 )
 
+// The decoded sound of one upload to whisper-server, at most: about 5 hours
+// (whisper/SETTINGS.md).
+const whisperMaxDecodedBytes = "600000000"
+
 type programs struct {
 	llamaSwap, llamaServer, whisperServer string
 	// gigaam-server is a Python program with its own ffmpeg and voice detector.
@@ -218,7 +222,10 @@ func command(m Model, p programs, minFreeMiB, logFD int, tmp string) string {
 			// memory beyond what was measured.
 			"--offline", "--no-ui", "--no-slots", "--fit", "off", "--cache-ram", "0")
 	case engineWhisper:
-		args = append(append([]string{p.whisperServer}, m.Args...),
+		// The limit is what the whisper image sets and would be lost here; the
+		// gate's /tmp is sized for it. It comes first, so that a value in the
+		// host's arguments holds.
+		args = append(append([]string{p.whisperServer, "--max-decoded-bytes", whisperMaxDecodedBytes}, m.Args...),
 			"--inference-path", "/v1/audio/transcriptions", "--convert", "--tmp-dir", tmp)
 	case engineGigaAM:
 		// The server's start program is for CUDA or nothing by itself.

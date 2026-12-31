@@ -32,7 +32,10 @@ A model:
 | `upstream` | llama only: the second key may reach this engine's own API |
 
 Measure `memory_mib` with the largest requests you send: the context size, the
-pictures and the length of a recording change it.
+pictures and the length of a recording change it. For a whisper model, measure
+`memory_mib` again with long recordings when the gate takes a new whisper-server:
+1.9.6-r3 reads more formats, and takes up to 600000000 bytes of decoded sound
+([`../whisper/SETTINGS.md`](../whisper/SETTINGS.md)).
 
 ## The memory check before a load
 
@@ -77,6 +80,10 @@ Set by the gate:
   with the model's own directory ([`/tmp`](#tmp)), a loopback address, and `MALLOC_ARENA_MAX=2` in its environment, which the
   whisper image sets and which would be lost here (less memory is kept after
   long recordings)
+- whisper: `--max-decoded-bytes 600000000`, about 5 hours of sound (half that
+  with `--diarize`); a longer recording is answered 413. It is the one of these
+  that `args` may replace: it comes before them, and the last value holds. To
+  raise it, raise `tmpSizeLimit` ([`/tmp`](#tmp)) and measure `memory_mib` again
 - gigaam: `--vad /opt/gigaam/vad.bin --ffmpeg /opt/gigaam/ffmpeg`, and a
   loopback address. Allowed in `args` besides `--model`: `--threads`,
   `--max-bytes`, `--max-seconds`, `--max-work-seconds`, `--read-timeout`
@@ -138,8 +145,8 @@ carry such a patch; offer the change to its authors too. Test `b2` fails when a 
 
 ## `/tmp`
 
-The only place the gate can write, limited by the chart's `tmpSizeLimit`, 1Gi by
-default. **Going over the limit evicts the whole pod**: every model, and every
+The only place the gate can write, limited by the chart's `tmpSizeLimit`,
+1536Mi by default. **Going over the limit evicts the whole pod**: every model, and every
 request under way, not only the one that filled it.
 
 Each speech model writes into a directory of its own, `/tmp/speech-<n>`, `<n>`
@@ -151,16 +158,18 @@ the gate starts.
 What a recording takes there while it is transcribed, computed and not measured:
 the upload, and its decoded copy.
 
-| engine | decoded copy | what 1Gi holds |
-|---|---|---|
-| gigaam | about 220 MiB an hour | about 4 hours; its `--max-seconds` is 2 hours by default, about 460 MB |
-| whisper | about 110 MiB an hour | about 8 hours; it has no limit of length of its own |
+| engine | decoded copy | the longest recording it takes | in `/tmp` at most |
+|---|---|---|---|
+| gigaam | about 220 MiB an hour | `--max-seconds`, 2 hours by default | about 440 MiB and the upload, 32 MiB by default |
+| whisper | about 110 MiB an hour | `--max-decoded-bytes`, 600000000 bytes, about 5 hours | about 572 MiB and the upload, at most `max_request_mib` (64) |
 
-The hours leave room for the upload, at most `max_request_mib`. What runs at
-the same time shares the limit: one recording for each speech model of a set,
-and uploads that llama-swap holds there while it reads them. A compressed
-upload of 64 MiB can be many hours long, so raise `tmpSizeLimit` before you
-raise `max_request_mib` or send longer recordings.
+The decoder writes one last block past a limit. What runs at the same time
+shares `tmpSizeLimit`: one recording for each speech model of a set, and uploads
+that llama-swap holds there while it reads them. 1536Mi has room for one whisper
+and one gigaam model at once. A compressed upload of 64 MiB can be many hours
+long; that is why the limits above are on the decoded length. Raise
+`tmpSizeLimit` together with one of them or with `max_request_mib`, and when a
+set holds more speech models.
 
 ## Stopping
 

@@ -81,6 +81,11 @@ for f in CCCL-LICENSE.txt transcribe.cpp-MIT.txt ggml-MIT.txt GigaAM-MIT.txt; do
 	[ -s "/licenses/$f" ] || fail "licence text /licenses/$f is missing"
 done
 
+# The start program gives whisper-server a flag that came with 1.9.6-r3; no
+# engine is started here, so look for its name in the program.
+grep -qa -- '--max-decoded-bytes' /opt/whisper/whisper-server ||
+	fail "whisper-server does not know --max-decoded-bytes: older than 1.9.6-r3"
+
 bash /smoke/smoke-gigaam.sh
 
 echo "smoke: all passed"
