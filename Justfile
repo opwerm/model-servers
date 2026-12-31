@@ -29,6 +29,12 @@ smoke-gate:
 smoke-gigaam:
     docker buildx build -f gigaam/Dockerfile --target smoke --build-arg JOBS={{jobs}} --output type=cacheonly --progress plain .
 
+# gigaam on CUDA: the image, the release gate and the tests without a GPU, on
+# amd64 with QEMU for arm64.
+smoke-gigaam-cuda:
+    docker buildx build --platform linux/arm64 -f gigaam/Dockerfile.cuda --target smoke \
+        --build-arg JOBS={{jobs}} --output type=cacheonly --progress plain .
+
 # layout: the image, its tests and the server on a drawn page, for this machine.
 smoke-layout:
     docker buildx build -f layout/Dockerfile --target smoke --output type=cacheonly --progress plain .

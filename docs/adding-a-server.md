@@ -31,7 +31,9 @@ A server is one directory (`whisper/` is the model to copy): `Dockerfile`,
 The release gate (`scripts/release-gate.sh`, NVIDIA's files) and
 `release.yaml` are written for whisper; `layout/` checks its licence texts in
 its smoke test and is released by `release-layout.yaml`; `gigaam/` does the
-same, with `release-gigaam.yaml`. `gate/` holds no model:
+same, with `release-gigaam.yaml`. Its second image, `gigaam/Dockerfile.cuda`,
+holds NVIDIA's files, so it runs the release gate with its own list of licence
+texts and is released by `release-gigaam-cuda.yaml`. `gate/` holds no model:
 it takes `whisper-server` and NVIDIA's libraries from the released whisper
 image, runs the release gate on the result, and is released by
 `release-model-gate.yaml`, which checks that whisper release too. After a new

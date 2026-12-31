@@ -31,10 +31,13 @@ image has them in `/licenses` beside the others.
   model"); it has no licence file.
 - Neither says anything about the terms of the data the model was trained on.
 
-## Sources of the LGPL parts
+## Sources
 
-A release carries the FFmpeg source tarball, the source of the Debian glibc
-package of the base image and the recipe (the `source` target of the
-Dockerfile). The other Debian packages are unchanged; their sources are on
-<https://snapshot.debian.org> under the version that `dpkg -l` shows in the
-image.
+A release carries the FFmpeg source tarball, the recipe, and
+`debian-sources.tar`: the Debian source package of **every** Debian package in
+the image, GPL and LGPL ones among them, in the version that the image holds,
+and of the sources that Debian names as built into one of them (`Built-Using`)
+(the `source` target of the Dockerfile,
+[`scripts/debian-sources.sh`](../../scripts/debian-sources.sh)). Its
+`debian/packages.list` names them. If the two architectures of an image hold
+different packages, there is one such file for each.

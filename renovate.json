@@ -6,7 +6,7 @@
     {
       "description": "Versions in a server's Dockerfile. The commit and the checksum next to each one need a person.",
       "customType": "regex",
-      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "managerFilePatterns": ["/(^|/)Dockerfile(\\.cuda)?$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\nARG [A-Z0-9_]+=(?<currentValue>\\S+)"
       ]
@@ -36,7 +36,7 @@
     {
       "matchDepNames": ["handy-computer/transcribe.cpp"],
       "prBodyNotes": [
-        "Update TRANSCRIBE_COMMIT in gigaam/Dockerfile too, read the licences of what it carries (gigaam/LICENSES), check that the window of the gigaam engine still holds pieces.MAX_PIECE, and measure again."
+        "Update TRANSCRIBE_COMMIT in gigaam/Dockerfile and gigaam/Dockerfile.cuda too, read the licences of what it carries (gigaam/LICENSES), check that the window of the gigaam engine still holds pieces.MAX_PIECE, and measure again."
       ]
     },
     {
