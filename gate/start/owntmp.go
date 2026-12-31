@@ -105,17 +105,31 @@ func runOwnTmp(args []string) (int, error) {
 	// Before the engine can be told to stop: it must not be missed.
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
+	return runEngine(signals, *dir, argv)
+}
+
+// runEngine empties the directory, runs the engine until it ends and empties the
+// directory again. signals holds what tells this program to stop.
+func runEngine(signals <-chan os.Signal, dir string, argv []string) (int, error) {
 	// Without it Python would write to /tmp and say nothing.
-	if err := emptyDir(*dir); err != nil {
+	if err := emptyDir(dir); err != nil {
 		return 2, fmt.Errorf("own-tmp: the directory cannot be made: %w", pathless(err))
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = tmpEnvironment(os.Environ(), *dir)
+	cmd.Env = tmpEnvironment(os.Environ(), dir)
 	// The engine does not live on if this program is killed alone. The signal
 	// is tied to the thread that starts it, so that thread stays.
 	runtime.LockOSThread()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	// Told to stop before there is an engine: it would not get that signal, so
+	// none is started.
+	select {
+	case sig := <-signals:
+		number, _ := sig.(syscall.Signal)
+		return 128 + int(number), nil
+	default:
+	}
 	if err := cmd.Start(); err != nil {
 		return 2, fmt.Errorf("own-tmp: the engine cannot be run: %w", pathless(err))
 	}
@@ -141,7 +155,7 @@ func runOwnTmp(args []string) (int, error) {
 	if w, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && w.Signaled() {
 		status = 128 + int(w.Signal())
 	}
-	if err := emptyDir(*dir); err != nil {
+	if err := emptyDir(dir); err != nil {
 		return status, fmt.Errorf("own-tmp: the directory cannot be emptied: %w", pathless(err))
 	}
 	return status, nil

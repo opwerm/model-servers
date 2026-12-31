@@ -28,18 +28,27 @@ const (
 // and "own-tmp" when that is owntmp.go's mode. llama-swap starts it as the
 // leader of a process group of its own, so the group has the same number.
 func runStop(args []string) error {
-	grace := stopGrace
+	pid, grace, err := stopArgs(args)
+	if err != nil {
+		return err
+	}
+	return stopGroup(pid, grace)
+}
+
+// stopArgs reads runStop's arguments: whom to stop, and what it gets to end.
+func stopArgs(args []string) (pid int, grace time.Duration, err error) {
+	grace = stopGrace
 	if len(args) == 2 && args[1] == tmpMode {
 		grace, args = grace+tmpMargin, args[:1]
 	}
 	if len(args) != 1 {
-		return errors.New("stop: want one process id")
+		return 0, 0, errors.New("stop: want one process id")
 	}
-	pid, err := strconv.Atoi(args[0])
+	pid, err = strconv.Atoi(args[0])
 	if err != nil || pid <= 1 { // -1 and 0 would name other processes
-		return errors.New("stop: not a process id")
+		return 0, 0, errors.New("stop: not a process id")
 	}
-	return stopGroup(pid, grace)
+	return pid, grace, nil
 }
 
 // stopGroup waits for the engine, at most for grace, then sends SIGKILL to what
