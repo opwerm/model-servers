@@ -14,15 +14,17 @@
 | the voice activity model, Silero VAD | MIT | [Silero-VAD-MIT.txt](Silero-VAD-MIT.txt) |
 | Debian 13 and its packages, among them glibc (LGPL) | each package's own | `/usr/share/doc/*/copyright` in the image |
 
-## Sources of the LGPL parts
+## Sources
 
-Every release carries, as files beside it: the FFmpeg source tarball, the
-source of the Debian glibc package of the base image, and the recipe
-(Dockerfile with the `configure` line, scripts). FFmpeg and whisper-server link
-glibc dynamically, so you can replace it. To build your own FFmpeg, change the
-`ffmpeg` stage of `whisper/Dockerfile`, or put your binary over
-`/usr/local/bin/ffmpeg` in an image of your own.
+Every release carries, as files beside it: the FFmpeg source tarball, the recipe
+(Dockerfile with the `configure` line, scripts), and `debian-sources.tar`: the
+Debian source package of **every** Debian package in the image, GPL and LGPL
+ones among them, in the version that the image holds, and of the sources that
+Debian names as built into one of them (`Built-Using`) (the `source` target of
+the Dockerfile,
+[`scripts/debian-sources.sh`](../../scripts/debian-sources.sh)). Its
+`debian/packages.list` names them.
 
-The other Debian packages of the base image are unchanged; their sources are on
-<https://snapshot.debian.org> under the version that `dpkg -l` shows in the
-image.
+FFmpeg and whisper-server link glibc dynamically, so you can replace it. To
+build your own FFmpeg, change the `ffmpeg` stage of `whisper/Dockerfile`, or put
+your binary over `/usr/local/bin/ffmpeg` in an image of your own.

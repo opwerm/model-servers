@@ -27,9 +27,9 @@ Each server is released on its own, by a tag on `master`:
 `git tag whisper/v1.9.6-r2 && git push origin whisper/v1.9.6-r2`. The release
 has the image, the chart, the SBOMs, the sources of the LGPL parts, the build
 recipe and `SHA256SUMS`. Image tags never change; a rebuild is `-r<n+1>`. The
-releases of the gigaam images, and of model-gate from 0.2.0, carry the sources
-of every Debian package in the image; those of whisper-server and layout-server
-carry those of glibc and, for whisper, FFmpeg.
+releases of the gigaam images, of model-gate from 0.2.0 and of whisper-server
+from 1.9.6-r3 carry the sources of every Debian package in the image, those of
+whisper-server also FFmpeg's; those of layout-server carry glibc's alone.
 
 Check what you downloaded:
 
