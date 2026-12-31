@@ -1,0 +1,33 @@
+# gigaam-server-cuda on a Jetson Orin with JetPack 7.2, where the NVIDIA
+# container runtime has the runtime class "nvidia". Change the names to yours.
+image:
+  repository: ghcr.io/opwerm/gigaam-server-cuda
+  # The tag and digest of a CUDA release (its values-image.yaml). The chart's
+  # own digest is the processor image's, so it is emptied here.
+  tag: v0.1.0-r1
+  digest: ""
+runtimeClassName: nvidia
+nodeSelector:
+  kubernetes.io/hostname: my-orin
+# The group of /dev/nvmap on the node, or the server gets no GPU:
+# `stat -c %g /dev/nvmap`.
+podSecurityContext:
+  supplementalGroups: [26]
+# One GPU: the old pod goes before the new one comes.
+strategy:
+  type: Recreate
+# Measured: at most 1.6 GB for the container, one processor core busy.
+resources:
+  requests:
+    cpu: "1"
+    memory: 1536Mi
+  limits:
+    memory: 2Gi
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: apps
+      podSelector:
+        matchLabels:
+          app: my-client
