@@ -43,17 +43,17 @@ video=$(ffmpeg -hide_banner -decoders | awk '$1 ~ /^V[A-Z.]{5}$/ && $2 != "=" { 
 # The command whisper-server itself runs on an upload (--convert), with the
 # reader it forces. One second at 16 kHz, 16 bit, mono is 32000 bytes of sound.
 decode() {
-	local reader extra=()
+	local reader extra=() filter=()
 	case $1 in
 	*.ogg) reader=ogg ;;
 	*.flac) reader=flac ;;
 	*.mp3) reader=mp3 ;;
 	*.wav) reader=wav ;;
-	*) reader=mov extra=(-xerror -enable_drefs 0) ;;
+	*) reader=mov extra=(-xerror -enable_drefs 0) filter=(-af "aresample=16000,asetpts=N/SR/TB") ;;
 	esac
 	rm -f /tmp/smoke.wav
-	ffmpeg -nostdin -v error -max_alloc 268435456 -protocol_whitelist file -f "$reader" "${extra[@]}" \
-		-i "$1" -map 0:a:0 -vn -y -ar 16000 -ac 1 -c:a pcm_s16le /tmp/smoke.wav
+	ffmpeg -nostdin -v error -timelimit 1800 -max_alloc 268435456 -protocol_whitelist file -f "$reader" "${extra[@]}" \
+		-i "$1" -map 0:a:0 -vn "${filter[@]}" -y -ar 16000 -ac 1 -c:a pcm_s16le /tmp/smoke.wav
 }
 count=0
 for audio in /smoke/audio/good/*; do
