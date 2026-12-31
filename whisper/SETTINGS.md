@@ -115,3 +115,7 @@ To take longer recordings, raise together the memory limit,
 1536 MiB by default; over that Kubernetes evicts the pod). The flag is given in
 the chart's `args`, which replaces all of the image's flags, so copy the others
 from the `Dockerfile`.
+
+Give `--max-decoded-bytes` a whole number of bytes above 0, without a unit.
+Other text is not refused cleanly: `1e9` is read as 1 and `600MB` as 600, and
+a value without digits at its start ends the server.
