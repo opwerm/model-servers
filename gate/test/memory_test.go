@@ -49,9 +49,15 @@ func TestMemoryCheck(t *testing.T) {
 	if len(pids) != 2 {
 		t.Fatalf("engines: %v", pids)
 	}
-	for _, pid := range pids {
-		if ppid := parent(t, pid); ppid != g.cmd.Process.Pid {
-			t.Errorf("engine %d is a child of %d, not of llama-swap %d", pid, ppid, g.cmd.Process.Pid)
+	for i, pid := range pids {
+		ppid := parent(t, pid)
+		// c, the second, is a speech model: the keeper of its directory is
+		// llama-swap's child, and the engine is the keeper's.
+		if i == 1 {
+			ppid = parent(t, ppid)
+		}
+		if ppid != g.cmd.Process.Pid {
+			t.Errorf("engine %d comes from %d, not from llama-swap %d", pid, ppid, g.cmd.Process.Pid)
 		}
 		if raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/oom_score_adj", pid)); err != nil || strings.TrimSpace(string(raw)) != "1000" {
 			t.Errorf("oom_score_adj of engine %d: %q %v", pid, raw, err)

@@ -31,7 +31,7 @@ func newHost(t *testing.T) host {
 	}
 	return host{dir, programs{llamaSwap: "/usr/local/bin/llama-swap",
 		llamaServer: filepath.Join(dir, "llama-server"), whisperServer: filepath.Join(dir, "whisper-server"),
-		startPort: 5800}}
+		startPort: 5800, tmp: dir}}
 }
 
 func (h host) path(name string) string { return filepath.Join(h.dir, name) }
@@ -130,7 +130,7 @@ func TestRefuses(t *testing.T) {
 		}{func(s map[string]any) { model(s, 0)["args"] = args("-m", m, flag, "1") }, "model small: argument"}
 	}
 	for _, flag := range []string{"--host", "--port", "--no-gpu", "-ng", "--device", "--inference-path", "--public", "-pr",
-		"--debug-mode", "--convert", "--reranking"} {
+		"--debug-mode", "--convert", "--reranking", "--tmp-dir"} {
 		cases["whisper "+flag] = struct {
 			do   change
 			want string
@@ -215,7 +215,9 @@ func TestWrites(t *testing.T) {
 		cmd := m["cmd"].(string)
 		want := []string{"--host 127.0.0.1 --port ${PORT}"}
 		if name == "speech" {
-			want = append(want, "'--inference-path' '/v1/audio/transcriptions' '--convert' '--tmp-dir' '/tmp'")
+			// The second model of the settings.
+			want = append(want, "'/usr/local/bin/gate-start' 'own-tmp' '-dir' '"+h.path("speech-2")+"' '--' ",
+				"'--inference-path' '/v1/audio/transcriptions' '--convert' '--tmp-dir' '"+h.path("speech-2")+"'")
 		} else {
 			want = append(want, "'--device' 'CUDA0' '--n-gpu-layers' 'all' '--alias' '"+name+
 				"' '--offline' '--no-ui' '--no-slots' '--fit' 'off' '--cache-ram' '0'")
@@ -228,7 +230,11 @@ func TestWrites(t *testing.T) {
 		if m["concurrencyLimit"] != 2.0 || m["ttl"] != 0.0 {
 			t.Error(name, m)
 		}
-		if m["cmdStop"] != "'/usr/local/bin/gate-start' stop-engine ${PID}" {
+		wantStop := "'/usr/local/bin/gate-start' stop-engine ${PID}"
+		if name == "speech" {
+			wantStop += " own-tmp"
+		}
+		if m["cmdStop"] != wantStop {
 			t.Error(name, "cmdStop:", m["cmdStop"])
 		}
 		wantEnv := "null"

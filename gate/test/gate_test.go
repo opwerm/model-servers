@@ -71,6 +71,9 @@ type opts struct {
 	failC      bool // c ends while it loads
 	stopMSOfC  int  // c takes this long to go at SIGTERM
 	ignoreTerm bool // c does not go at SIGTERM
+	// a is a gigaam model too, and then has no "upstream".
+	gigaamA bool
+	sets    [][]string // instead of a with c, and b alone
 }
 
 type gate struct {
@@ -158,15 +161,24 @@ func start(t *testing.T, o opts) *gate {
 		if n == "b" && o.memoryOfB > 0 {
 			memory = o.memoryOfB
 		}
+		if n == "a" && o.gigaamA {
+			engine, args[0] = "gigaam", "--model"
+		}
 		models = append(models, map[string]any{"name": n, "engine": engine, "args": args,
-			"memory_mib": memory, "memory_source": "example", "upstream": n == "a"})
+			"memory_mib": memory, "memory_source": "example", "upstream": n == "a" && !o.gigaamA})
 	}
 	addr := "127.0.0.1:" + strconv.Itoa(freePort(t))
-	settings, err := json.Marshal(map[string]any{
+	if o.sets == nil {
+		o.sets = [][]string{{"a", "c"}, {"b"}}
+	}
+	all := map[string]any{
 		"listen": addr, "usable_mib": 200, "load_timeout_s": o.loadTimeoutS, "min_free_mib": o.minFreeMiB,
-		"api_key_file": write("key", key+"\n"), "upstream_key_file": write("upstream-key", upstreamKey+"\n"),
-		"models": models, "sets": [][]string{{"a", "c"}, {"b"}},
-	})
+		"api_key_file": write("key", key+"\n"), "models": models, "sets": o.sets,
+	}
+	if !o.gigaamA {
+		all["upstream_key_file"] = write("upstream-key", upstreamKey+"\n")
+	}
+	settings, err := json.Marshal(all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +197,7 @@ func start(t *testing.T, o opts) *gate {
 		// The stand-in skips what would be the Python script.
 		"-python", engineBin, "-gigaam-server", engineBin, "-gigaam-ffmpeg", engineBin, "-gigaam-vad", engineBin,
 		"-meminfo", write("meminfo", fmt.Sprintf("MemAvailable: %d kB\n", o.availableMiB*1024)),
-		"-start-port", strconv.Itoa(enginePorts(t)))
+		"-start-port", strconv.Itoa(enginePorts(t)), "-tmp", tmp)
 	g.cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
 	g.cmd.Stdout, g.cmd.Stderr = logFile, logFile
 	if err := g.cmd.Start(); err != nil {
@@ -254,6 +266,8 @@ type answer struct {
 	took       time.Duration
 	sha256     string
 	arena      string // the engine's MALLOC_ARENA_MAX
+	tmp        string // where the engine's temporary files go
+	length     int64  // the Content-Length the engine saw; -1: none
 }
 
 func (g *gate) send(ctx context.Context, method, path, token, contentType string, body []byte) answer {
@@ -278,12 +292,13 @@ func (g *gate) send(ctx context.Context, method, path, token, contentType string
 	}
 	raw, err := io.ReadAll(res.Body)
 	var out struct {
-		Served, Path, SHA256, Arena string
-		Pid                         int
+		Served, Path, SHA256, Arena, Tmp string
+		Pid                              int
+		Length                           int64
 	}
 	json.Unmarshal(raw, &out)
 	return answer{status: res.StatusCode, served: out.Served, pid: out.Pid, path: out.Path, sha256: out.SHA256,
-		arena:      out.Arena,
+		arena: out.Arena, tmp: out.Tmp, length: out.Length,
 		retryAfter: res.Header.Get("Retry-After"), err: err, took: time.Since(t0)}
 }
 

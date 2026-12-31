@@ -94,12 +94,17 @@ func TestCommand(t *testing.T) {
 		meminfo: "/proc/meminfo", oomScore: "/proc/self/oom_score_adj"}
 	const engine = "'/opt/llama/llama-server' '-m' '/models/x.gguf' '--device' 'CUDA0' '--n-gpu-layers' 'all' " +
 		"'--alias' 'small' '--offline' '--no-ui' '--no-slots' '--fit' 'off' '--cache-ram' '0' --host 127.0.0.1 --port ${PORT}"
-	if got := command(m, p, 0, 0); got != engine {
+	if got := command(m, p, 0, 0, ""); got != engine {
 		t.Error("off:", got)
 	}
 	const before = "'/usr/local/bin/gate-start' 'guard' '-model' 'small' '-need-mib' '1600' '-meminfo' '/proc/meminfo' " +
 		"'-oom-score-adj' '/proc/self/oom_score_adj' '-log-fd' '100' '--' "
-	if got := command(m, p, 1200, 100); got != before+engine {
+	if got := command(m, p, 1200, 100, ""); got != before+engine {
 		t.Error("on:", got)
+	}
+	// A speech model: the directory's keeper first, then the guard.
+	const keeper = "'/usr/local/bin/gate-start' 'own-tmp' '-dir' '/tmp/speech-2' '--' "
+	if got := command(m, p, 1200, 100, "/tmp/speech-2"); got != keeper+before+engine {
+		t.Error("speech:", got)
 	}
 }

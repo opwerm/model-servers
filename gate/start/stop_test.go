@@ -9,7 +9,7 @@ import (
 
 // Never a signal to more than one engine's group.
 func TestStopRefuses(t *testing.T) {
-	for _, args := range [][]string{nil, {""}, {"x"}, {"0"}, {"1"}, {"-1"}, {"-5"}, {"${PID}"}, {"2", "3"}} {
+	for _, args := range [][]string{nil, {""}, {"x"}, {"0"}, {"1"}, {"-1"}, {"-5"}, {"${PID}"}, {"2", "3"}, {"1", "own-tmp"}, {"-1", "own-tmp"}, {"own-tmp"}} {
 		if runStop(args) == nil {
 			t.Errorf("%q was taken", args)
 		}

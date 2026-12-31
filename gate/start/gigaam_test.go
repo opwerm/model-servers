@@ -41,7 +41,9 @@ func TestGigaAMCommand(t *testing.T) {
 	if err := json.Unmarshal(raw, &c); err != nil {
 		t.Fatal(err)
 	}
-	want := "'" + h.path("python3") + "' '" + h.path("cuda.py") + "' '--model' '" + h.path("model.gguf") +
+	// The fourth model of the settings.
+	want := "'' 'own-tmp' '-dir' '" + h.path("speech-4") + "' '--' " +
+		"'" + h.path("python3") + "' '" + h.path("cuda.py") + "' '--model' '" + h.path("model.gguf") +
 		"' '--threads' '4' '--vad' '" + h.path("vad.bin") + "' '--ffmpeg' '" + h.path("ffmpeg") +
 		"' --listen 127.0.0.1:${PORT}"
 	if got := c.Models["russian"].Cmd; got != want {
@@ -53,7 +55,7 @@ func TestGigaAMRefuses(t *testing.T) {
 	h, _ := gigaamHost(t)
 	m := h.path("model.gguf")
 	// What the image sets, what opens another way in, and flags of the other engines.
-	for _, flag := range []string{"--listen", "--vad", "--ffmpeg", "--backend", "-m", "--host", "--port", "--model=x", "--thr"} {
+	for _, flag := range []string{"--listen", "--vad", "--ffmpeg", "--backend", "-m", "--host", "--port", "--model=x", "--thr", "--tmp-dir", "TMPDIR"} {
 		s := h.good()
 		model(s, 1)["engine"] = "gigaam"
 		model(s, 1)["args"] = args("--model", m, flag, "1")

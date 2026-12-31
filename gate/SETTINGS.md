@@ -73,14 +73,16 @@ Set by the gate:
 - llama: `--device CUDA0 --n-gpu-layers all --offline --no-ui --no-slots
   --fit off --cache-ram 0`, a loopback address, and `--alias <name>`, so that
   the engine's answers and `/props` name the model as the settings do
-- whisper: `--inference-path /v1/audio/transcriptions --convert --tmp-dir /tmp`,
-  a loopback address, and `MALLOC_ARENA_MAX=2` in its environment, which the
+- whisper: `--inference-path /v1/audio/transcriptions --convert`, `--tmp-dir`
+  with the model's own directory ([`/tmp`](#tmp)), a loopback address, and `MALLOC_ARENA_MAX=2` in its environment, which the
   whisper image sets and which would be lost here (less memory is kept after
   long recordings)
 - gigaam: `--vad /opt/gigaam/vad.bin --ffmpeg /opt/gigaam/ffmpeg`, and a
   loopback address. Allowed in `args` besides `--model`: `--threads`,
   `--max-bytes`, `--max-seconds`, `--max-work-seconds`, `--read-timeout`
   ([`../gigaam/SETTINGS.md`](../gigaam/SETTINGS.md))
+- whisper and gigaam: `TMPDIR`, `TEMP` and `TMP` are the model's own directory,
+  whatever the container's environment says
 
 Arguments with `'`, `$` or a control character are refused. Variables of the
 environment that begin with `LLAMA_`, `GGML_` or `WHISPER_` are not passed to
@@ -100,6 +102,9 @@ this image.**
 | a crash inside CUDA | the request gets 502; the next one starts it afresh |
 | no GPU | it does not start: the request gets 500, the gate's log says `starting <model> failed`. The reason, `cannot run on CUDA`, is there only with `log_engines` |
 | requests while it ends | 503 from the server, or 502 when it is just gone |
+| requests at a time | one recording. A second request waits 3 s for its turn, then gets 429 with `Retry-After`; a third gets 429 from the gate at once |
+| upload | needs a `Content-Length`: a chunked one gets 400 |
+| largest upload | 32 MiB, the server's `--max-bytes`, beside the gate's `max_request_mib`: the smaller one holds. Both count the whole request. To take more, raise both, and see [`/tmp`](#tmp) |
 | `/tmp` | a recording is decoded there: two hours, the longest by default, are about 460 MB ([`/tmp`](#tmp)) |
 
 Nothing is started again on its own, so a model that cannot run does not loop:
@@ -137,6 +142,12 @@ The only place the gate can write, limited by the chart's `tmpSizeLimit`, 1Gi by
 default. **Going over the limit evicts the whole pod**: every model, and every
 request under way, not only the one that filled it.
 
+Each speech model writes into a directory of its own, `/tmp/speech-<n>`, `<n>`
+its place in `models`, so that one model cannot remove another's files. It is
+emptied before its engine starts and after it has ended, however it ended
+(`gate-start` stays in front of the engine for that), and every one of them when
+the gate starts.
+
 What a recording takes there while it is transcribed, computed and not measured:
 the upload, and its decoded copy.
 
@@ -157,7 +168,9 @@ A model that has to make room gets SIGTERM, sent to its process group, and
 SIGKILL 10 seconds later if the engine is still there; when the engine has
 gone, what is left of its group is killed at once (`gate-start` is
 llama-swap's `cmdStop`). Without that, llama-swap would wait `load_timeout_s`,
-ten minutes by default, for an engine that does not end.
+ten minutes by default, for an engine that does not end. For a speech model the
+`gate-start` in front of the engine sends that SIGKILL after the 10 seconds,
+ends what the engine started, and empties its directory.
 
 On SIGTERM llama-swap gives running requests 30 seconds, then stops the engines;
 after 35 seconds it exits in any case. The chart's
