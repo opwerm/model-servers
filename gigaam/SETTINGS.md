@@ -75,6 +75,41 @@ only up to 8 s gave +0.19 % of words right minus words added (+0.17 % with the
 loudness of each piece levelled) and was worse for single speakers, so it stays
 as it is.
 
+### Loudness
+
+2026-12-31, the same 17 016 words and the same joining as above (the server as
+released), twice: the clips as they are, and each clip with one gain before
+joining, so that all clips of a recording have the same speech level (RMS of
+the 10 ms frames less than 35 dB under the loud ones; the highest level at
+which no clip clips, at most -23 dBFS; between -40 and -23 dBFS here). The
+server itself does not change the loudness.
+
+| recording | words | clips, speech level, dBFS | missing as they are | missing at one level |
+|---|---|---|---|---|
+| FLEURS English, test split, whole clips | 1148 | -66 to -18, median -57 | 152 | 14 |
+| FLEURS English, other clips, pauses cut | 1158 | -70 to -19, median -59 | 213 | 16 |
+| VoxPopuli English, speaker 96847 | 416 | -31 to -24, median -25 | 19 | 19 |
+| VoxPopuli English, speaker 4440 | 310 | -25 to -23, median -24 | 68 | 69 |
+| all 20 recordings, five languages | 17 016 | | 763 (4.5 %) | 488 (2.9 %) |
+
+- **Quiet speech is lost.** In the two FLEURS English recordings, clips under
+  -55 dBFS lost 23 to 25 % of their words as they are, and 0.5 to 1 % at one
+  level. Moving the whole recording by -6 to +3 dB changed the count of missing
+  words from 120 to 286 (whole clips) as they are, and only from 10 to 17 at
+  one level.
+- **One level is not always better.** Some recordings lost more with it, most
+  a Dutch one (43 to 86 of 1288 words) and a Russian one (6 to 25 of 863), both
+  of FLEURS with the pauses cut. Why was not looked into.
+- **Speaker 4440 is not a matter of loudness**: 66 to 69 words were missing at
+  eight loudness settings. The count keeps letters only, so a number that the
+  answer writes in digits ("344") is missing word by word: 27 of the 68. The
+  other 41 words are not in the answer, many of them the numbers of amendments
+  that are read out. In English and Dutch together, 75 of the 675 missing words
+  are such digits (German, Russian and French were not checked).
+
+The table of "Read speech of people" above was measured with the clips as they
+are; their loudness was not looked at.
+
 ## Measured, on one machine only
 
 2026-12-30, AMD Ryzen 9 9955HX (amd64), the container limited to 4 processors,
