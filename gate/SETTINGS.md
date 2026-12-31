@@ -105,8 +105,8 @@ this image.**
 |---|---|
 | start | a Python program; ready when its `/health` answers 200 (503 while it loads) |
 | stop | SIGTERM, and it ends at once. A swap waits until the process has ended before the next model starts, so its memory is given back first ([Stopping](#stopping)) |
-| an error of the engine | that request gets 500 and the server ends (exit code 70). The next request for the model starts it afresh |
-| a crash inside CUDA | the request gets 502; the next one starts it afresh |
+| an error of the engine | that request gets 500 and the server ends (exit code 70). The next request for the model starts it afresh; it can get 502 until the old one has ended |
+| a crash inside CUDA | the request gets 502; the next one starts it afresh, and can get 502 until the old one has ended |
 | no GPU | it does not start: the request gets 500, the gate's log says `starting <model> failed`. The reason, `cannot run on CUDA`, is there only with `log_engines` |
 | requests while it ends | 503 from the server, or 502 when it is just gone |
 | requests at a time | one recording. A second request waits 3 s for its turn, then gets 429 with `Retry-After`; a third gets 429 from the gate at once |
@@ -152,8 +152,9 @@ request under way, not only the one that filled it.
 Each speech model writes into a directory of its own, `/tmp/speech-<n>`, `<n>`
 its place in `models`, so that one model cannot remove another's files. It is
 emptied before its engine starts and after it has ended, however it ended
-(`gate-start` stays in front of the engine for that), and every one of them when
-the gate starts.
+(`gate-start` stays in front of the engine for that), unless the `gate-start` in
+front of it is killed too; then at the next start of that model or of the gate.
+Every one of them is emptied when the gate starts.
 
 What a recording takes there while it is transcribed, computed and not measured:
 the upload, and its decoded copy.

@@ -108,7 +108,9 @@ available, and does not start the model if not
 - Each speech model has its own directory for uploads and decoded sound,
   `/tmp/speech-<n>`, `<n>` its place in `models`, which only the gate's user may
   open. It is emptied before the engine starts and after it has ended, also
-  after a crash or a kill, and when the gate starts.
+  after a crash or a kill, unless the `gate-start` in front of the engine is
+  killed too; then at the next start of that model or of the gate. It is emptied
+  when the gate starts.
 - `whisper-server` removes an upload and its decoded copy after each request,
   also one that it refused. What can stay: after a crash of the whole
   container, or when the gate is stopped and does not wait for the engine to
