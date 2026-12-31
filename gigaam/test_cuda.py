@@ -59,7 +59,7 @@ def fake(devices=("cuda", "cpu"), kind="cuda", backend="CUDA0", load_error=None,
             if load_error and backend == "cuda":
                 raise load_error
             on = backend if backend == "cpu" else actual_kind
-            self.device = types.SimpleNamespace(kind=on)
+            self.device = types.SimpleNamespace(kind=on, description="a fake GPU")
             self.backend = "CPU" if backend == "cpu" else actual_backend
             self.capabilities = types.SimpleNamespace(languages=["en", "ru"])
 

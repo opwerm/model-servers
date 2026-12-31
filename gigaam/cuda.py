@@ -71,6 +71,8 @@ class CudaEngine(server.Engine):
             refuse(f"{type(error).__name__}: {error}")
         if kind != "cuda" or not backend.lower().startswith("cuda"):
             refuse(f"the model was loaded on {backend!r}, a device of kind {kind!r}")
+        print(f"gigaam-server: the model is on {backend} ({self.model.device.description})",
+              file=sys.stderr, flush=True)
         self.failed = False
         self.detector = transcribe_cpp.Model(vad, backend="cpu")
         # What a run can end with that says nothing about the GPU.
