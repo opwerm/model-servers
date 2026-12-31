@@ -40,6 +40,43 @@ Chart 1.9.6-r2 on the same kind of board, 26 December 2026: 30 s of Dutch took
 The chart's limit of 2560 MiB is enough for these. Count this in before you set
 a lower limit, or send recordings of several hours.
 
+These are numbers of 1.9.6-r2 and of single recordings. The server keeps part of
+what a long recording needed. **What a Jetson holds after many files has not
+been measured**, with this image or an earlier one, so leave room above the
+table.
+
+### What is kept between requests
+
+Measured on 31 December 2026 on an x86 machine, the same whisper.cpp built
+**without CUDA**, model `ggml-tiny`, 4 processors, 4 GB. It says nothing about
+graphics memory, and the sizes on the Orin are others. Memory of the process
+(RSS):
+
+| | glibc's default | `MALLOC_ARENA_MAX=2` (set in the image since r3) |
+|---|---|---|
+| after 40 different short files | 278 MiB | 160 MiB |
+| after many more short files | 308 MiB, flat | 156 MiB, flat |
+| highest, during a 29-minute file | 553 to 598 MiB | 543 MiB |
+| kept right after it | 326 to 387 MiB | 316 to 330 MiB |
+| after further short files | up to 301 MiB | 211 to 224 MiB |
+
+The same file 100 times in a row added nothing: no leak per request was seen.
+Memory follows the longest recording sent so far and the number of threads that
+have served one. The board has fewer threads than the test machine, so expect a
+smaller gain from the setting there.
+
+In the server's source, what grows with the length of a recording is in the
+memory of the process: the upload (twice), the samples (about 4 MiB a minute),
+and the spectrogram, which is kept for the next request. The buffers on the GPU
+are sized by the model and do not grow with the length. That is read from the
+source, not measured on a GPU.
+
+To see what a running server holds, read `memory.current`, `memory.events` and
+`memory.stat` (`anon`, `file`, `shmem`, `kernel`) in the container's cgroup, and
+`/proc/1/smaps_rollup`, before, during and after one long file. The graphics
+memory of a process is, on the node, in
+`/sys/kernel/debug/nvmap/iovmm/clients` (root).
+
 **Raise `tmpSizeLimit` for recordings over an hour.** `--convert` writes a copy
 to `/tmp` as 16 kHz, 16 bit, mono: about 110 MiB for an hour, beside the upload
 itself. That is computed, not measured. Over the limit (128 MiB by default)
