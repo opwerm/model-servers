@@ -10,6 +10,19 @@ imagePullSecrets: []
 # Each pod works on one recording at a time; more pods work on more.
 replicas: 1
 
+# For gigaam-server-cuda, see examples/jetson-orin.yaml: the runtime class that
+# gives a container the GPU, usually "nvidia". Empty: the node's default.
+runtimeClassName: ""
+# Empty: the cluster's default (RollingUpdate). With one GPU: {type: Recreate}.
+strategy: {}
+# Without NVIDIA_VISIBLE_DEVICES the nvidia runtime gives no GPU. The CUDA image
+# sets it to "all".
+env: {}
+# Groups added to the server's user 65532; nothing else of the pod's
+# securityContext can be changed. On JetPack /dev/nvmap belongs to root:video.
+podSecurityContext:
+  supplementalGroups: []
+
 nodeSelector: {}
 tolerations: []
 affinity: {}

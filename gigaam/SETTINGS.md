@@ -22,6 +22,18 @@ with the code.
 The engine chooses its code for the processor it runs on. Another kind of
 processor can give a slightly different answer, and then has another `build`.
 
+## On CUDA (`gigaam-server-cuda`)
+
+Everything above holds but for the engine: the same commit, built in
+[`Dockerfile.cuda`](Dockerfile.cuda) with `TRANSCRIBE_CUDA=ON` for compute
+capability 8.7, and with `TRANSCRIBE_GGML_BACKEND_DL=OFF`, so that without the
+node's driver nothing loads (as a module, ggml would leave CUDA out in silence).
+The encoder is on the graphics chip; the voice detector, the sound's features
+and the decoder are on the processor.
+
+**No figures of speed or memory are given here yet.** The memory limit in the
+example is 2 GiB.
+
 ## Speech that the model does not give back
 
 For some windows of 12 to 24 s of speech the model answers only "blank": no

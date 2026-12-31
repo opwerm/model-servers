@@ -95,5 +95,21 @@ helm lint --strict "$chart" -f "$chart/examples/one-client.yaml"
 helm template t "$chart" -f "$chart/examples/one-client.yaml" >"$out/gigaam-client.yaml"
 hasnot gigaam-client "ingress: []"
 has gigaam-client "app: my-client"
+# The processor's defaults ask for no GPU.
+for word in runtimeClassName supplementalGroups strategy: NVIDIA; do hasnot gigaam "$word"; done
+# The CUDA image on an Orin. The digest that the processor release writes into
+# the values must not stay on it.
+helm lint --strict "$chart" -f "$chart/examples/jetson-orin.yaml"
+released=$(mktemp) # as the chart's own values are after a release
+printf 'image:\n  digest: "%s"\n' "$zero" >"$released"
+helm template t "$chart" -f "$released" -f "$chart/examples/jetson-orin.yaml" >"$out/gigaam-orin.yaml"
+rm "$released"
+has gigaam-orin 'image: "ghcr.io/opwerm/gigaam-server-cuda:v0.1.0-r1"'
+has gigaam-orin "runtimeClassName: nvidia"
+has gigaam-orin "- 26"
+has gigaam-orin "runAsUser: 65532"
+has gigaam-orin "type: Recreate"
+has gigaam-orin "memory: 2Gi"
+hasnot gigaam-orin "ingress: []"
 
 echo "test-chart: passed"

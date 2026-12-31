@@ -35,6 +35,7 @@ jobs:
       layout: ${{ steps.diff.outputs.layout }}
       gate: ${{ steps.diff.outputs.gate }}
       gigaam: ${{ steps.diff.outputs.gigaam }}
+      gigaam_cuda: ${{ steps.diff.outputs.gigaam_cuda }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,8 +48,9 @@ jobs:
           layout=false
           gate=false
           gigaam=false
+          gigaam_cuda=false
           case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch) build=true layout=true gate=true gigaam=true ;;
+            workflow_dispatch) build=true layout=true gate=true gigaam=true gigaam_cuda=true ;;
             pull_request)
               # The server's directory and what its build reads from the root.
               files=$(git diff --no-renames --name-only HEAD^1 HEAD)
@@ -64,12 +66,16 @@ jobs:
               if grep -qE '^(gigaam/|whisper/LICENSES/|\.dockerignore$|LICENSE$)' <<<"$files"; then
                 gigaam=true
               fi
+              if grep -qE '^(gigaam/|whisper/LICENSES/|\.dockerignore$|LICENSE$|scripts/(check-libs|release-gate)\.sh$)' <<<"$files"; then
+                gigaam_cuda=true
+              fi
               ;;
           esac
           echo "build=$build" | tee -a "$GITHUB_OUTPUT"
           echo "layout=$layout" | tee -a "$GITHUB_OUTPUT"
           echo "gate=$gate" | tee -a "$GITHUB_OUTPUT"
           echo "gigaam=$gigaam" | tee -a "$GITHUB_OUTPUT"
+          echo "gigaam_cuda=$gigaam_cuda" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: changes
@@ -153,10 +159,29 @@ jobs:
         run: |
           docker buildx build --progress plain -f gigaam/Dockerfile --target smoke --output type=cacheonly .
 
+  # Cross-compiled on amd64; QEMU runs the arm64 steps. Nothing is kept.
+  gigaam-cuda:
+    needs: changes
+    if: needs.changes.outputs.gigaam_cuda == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build, release gate and tests without a GPU
+        run: |
+          docker buildx build --progress plain --platform linux/arm64 \
+            -f gigaam/Dockerfile.cuda --target smoke --output type=cacheonly .
+
   # The required status of the branch. A build may be skipped only when
   # `changes` said that it is not needed.
   check:
-    needs: [lint, changes, build, layout, gate-test, gate, gigaam]
+    needs: [lint, changes, build, layout, gate-test, gate, gigaam, gigaam-cuda]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -174,12 +199,15 @@ jobs:
           GATE: ${{ needs.gate.result }}
           GIGAAM_NEEDED: ${{ needs.changes.outputs.gigaam }}
           GIGAAM: ${{ needs.gigaam.result }}
+          GIGAAM_CUDA_NEEDED: ${{ needs.changes.outputs.gigaam_cuda }}
+          GIGAAM_CUDA: ${{ needs.gigaam-cuda.result }}
         run: |
           echo "lint=$LINT changes=$CHANGES needed=$NEEDED build=$BUILD layout-needed=$LAYOUT_NEEDED layout=$LAYOUT"
           echo "gate-needed=$GATE_NEEDED gate-test=$GATE_TEST gate=$GATE gigaam-needed=$GIGAAM_NEEDED gigaam=$GIGAAM"
+          echo "gigaam-cuda-needed=$GIGAAM_CUDA_NEEDED gigaam-cuda=$GIGAAM_CUDA"
           [ "$LINT" = success ]
           [ "$CHANGES" = success ]
-          for job in "$NEEDED:$BUILD" "$LAYOUT_NEEDED:$LAYOUT" "$GATE_NEEDED:$GATE_TEST" "$GATE_NEEDED:$GATE" "$GIGAAM_NEEDED:$GIGAAM"; do
+          for job in "$NEEDED:$BUILD" "$LAYOUT_NEEDED:$LAYOUT" "$GATE_NEEDED:$GATE_TEST" "$GATE_NEEDED:$GATE" "$GIGAAM_NEEDED:$GIGAAM" "$GIGAAM_CUDA_NEEDED:$GIGAAM_CUDA"; do
             case "$job" in
               true:success | false:skipped) ;;
               *) exit 1 ;;

@@ -6,6 +6,10 @@ The model is in the image. It runs on
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 0.6.0, built
 from a pinned commit without any GPU backend.
 
+A second image of the same server, `gigaam-server-cuda`, runs the encoder
+[on the GPU of a Jetson Orin](#on-the-gpu-of-a-jetson-orin). Everything below
+holds for both, unless said otherwise.
+
 The model writes Russian, English, German, Dutch, French, Spanish, Italian,
 Portuguese, Polish, Romanian, Belarusian, Kazakh, Kyrgyz, Uzbek, Tajik,
 Turkmen, Azerbaijani, Georgian, Armenian, Bashkir and Tatar, with punctuation.
@@ -67,7 +71,10 @@ curl -F file=@voice.ogg -F response_format=verbose_json localhost:8080/v1/audio/
   gives no such estimate for this model.
 - `build` changes when an answer can change: the code, the models, the engine,
   the decoder, the kind of processor the engine chose and `--threads`. The same
-  recording gives the same answer under one `build`.
+  recording gives the same answer under one `build`. It names the backend:
+  `gigaam-multilingual-v2-e2e-rnnt-<12 digits>` on the processor,
+  `gigaam-multilingual-v2-e2e-rnnt-cuda-<12 digits>` on CUDA, where it also
+  changes with NVIDIA's libraries. The two can give slightly different text.
 - `GET /health` answers 200 `{"status": "ok", "build": ...}` once the models are
   loaded, 503 before.
 
@@ -106,6 +113,66 @@ Start from
 gives `/tmp` a volume of 1 GiB: a recording of two hours is about 460 MB while
 it is worked on.
 
+## On the GPU of a Jetson Orin
+
+`gigaam-server-cuda` is for a Jetson Orin with JetPack 7.2 (CUDA 13.2, compute
+capability 8.7), arm64 only. It is the same server, with the same pieces and the
+same guard; the image starts it with [`cuda.py`](cuda.py), which puts the model
+on CUDA. Only the encoder is on the graphics chip: the voice detector, the
+sound's features and the decoder run on the processor. **It is not released
+yet.** It holds three NVIDIA libraries that are not open source:
+[`nvidia/LICENSES/NVIDIA.md`](nvidia/LICENSES/NVIDIA.md).
+
+It never goes to the processor instead:
+
+- without the node's driver, without a CUDA device, or with a model that is not
+  on CUDA after loading, it does not start: the log says `cannot run on CUDA`,
+  the exit code is 1;
+- after an error of the engine while it reads a recording, that request gets
+  500, also when its time was over, and the server ends (exit code 70), so that
+  it is started again. It ends once the answers under way have reached their
+  clients: normally at once, after about 30 s when a client does not read, and
+  after up to about 90 s in the worst case (the answer to the failed request and
+  another answer both stuck). Until then `/health` and new recordings get 503.
+  Whatever stops the server must wait that long: the chart's liveness probe
+  restarts it only after 2 minutes or more of 503;
+- an error inside CUDA itself ends the process at once, in ggml: the client sees
+  a closed connection.
+
+**Tested on an NVIDIA Jetson Orin Nano Super (8 GB)** (JetPack 7.2): the texts are right, and
+without the graphics chip it refuses to start.
+
+**No figures of speed or memory are given here yet.** Measure your own. Only the
+encoder is on the graphics chip, so the server also needs a processor core. The
+memory limit in the example is 2 GiB.
+
+Install it with the same chart and
+[`chart/examples/jetson-orin.yaml`](chart/examples/jetson-orin.yaml): the image,
+the runtime class `nvidia`, and, where `/dev/nvmap` on the node is closed to
+other users (`root:video`, mode 0440), that device's group. On the tested
+machine the group was not needed. **Before a new image goes to work, start it
+once on the Orin:** no build machine runs it on a GPU. The log must say
+`ready build=...-cuda-...`, and a recording must give the right text.
+
+Build, on amd64 with QEMU for arm64: `just smoke-gigaam-cuda`. It runs the
+release gate (licence texts, NVIDIA's three files identical to their packages,
+nothing else of NVIDIA's), starts the image without a GPU and the same server on
+an engine built without CUDA (both must refuse), and tests the decoder. It
+downloads about 1.2 GB of NVIDIA's packages, pinned by SHA-256 in
+[`nvidia/packages.sha256`](nvidia/packages.sha256); Renovate does not update
+them.
+
+A tag `gigaam-cuda/v<version>-r<n>` starts
+[`release-gigaam-cuda.yaml`](../.github/workflows/release-gigaam-cuda.yaml). It
+publishes the image and a values file with its tag and digest, not a chart: the
+chart is that of a `gigaam/v...` release. With them go the FFmpeg source, the
+sources of every Debian package in the image and the build recipe.
+
+**After the first release, make the package public.** A new package on GitHub's
+registry starts private. Set `gigaam-server-cuda` to public in the package's
+settings: until then nobody can pull it, and neither can the build of
+[model-gate](../gate/README.md), which takes gigaam-server from it.
+
 ## With atoom
 
 [`atoom-transcribe-openai`](https://atoom.id) uses it as it is:
@@ -123,9 +190,9 @@ A tag `gigaam/v<version>-r<n>` on a commit of `master`, with
 `<version>` as in [`VERSION`](VERSION), starts
 [`release-gigaam.yaml`](../.github/workflows/release-gigaam.yaml): it builds and
 tests the image on an amd64 and an arm64 runner, and publishes one image for
-both, the chart, the SBOMs, the sources of FFmpeg and glibc, the build recipe
-and `SHA256SUMS`, with attestations; how to check them is in the
-[README](../README.md#releases) of the repository.
+both, the chart, the SBOMs, the sources of FFmpeg and of every Debian package
+in the image, the build recipe and `SHA256SUMS`, with attestations; how to
+check them is in the [README](../README.md#releases) of the repository.
 
 ## Privacy and limits
 
@@ -163,4 +230,5 @@ recording of two minutes, about five minutes of speech without a pause (95 % of
 its words have to be found), silence, and damaged files. Another length:
 `--build-arg LONG_SECONDS=1200`.
 
-Licences of everything in the image: [`LICENSES/`](LICENSES/README.md).
+Licences of everything in the image: [`LICENSES/`](LICENSES/README.md); in the
+CUDA image also [`nvidia/LICENSES/`](nvidia/LICENSES/README.md).

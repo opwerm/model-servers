@@ -53,3 +53,9 @@ expect fail "a renamed NVIDIA file"
 make_image
 echo x >"$work/image/opt/cuda/lib/other.so"
 expect fail "something else in /opt/cuda"
+# An image that names its own licence texts.
+make_image
+rm "$work/image/licenses/whisper.cpp-MIT.txt"
+LICENCE_TEXTS="NVIDIA.md NVIDIA-CUDA-EULA.txt own.txt" expect fail "one of its own licences is missing"
+echo text >"$work/image/licenses/own.txt"
+LICENCE_TEXTS="NVIDIA.md NVIDIA-CUDA-EULA.txt own.txt" expect pass "an image with its own licences"
