@@ -39,5 +39,10 @@ distributor to notify NVIDIA.
 ## What is not in the image
 
 `libcuda.so.1`, the driver, comes from your machine (NVIDIA's container
-runtime puts it in). Nothing else of the toolkit is in the image, and none of
+runtime puts it in). No other file of the toolkit is in the image, and none of
 NVIDIA's container images is used to build or run it.
+
+`whisper-server`, built here, does hold code from the toolkit: what NVIDIA's
+compiler adds to every program it builds, and the code of the headers of
+NVIDIA's CCCL (Thrust, CUB, libcu++). CCCL is open source: its licences are
+`/licenses/CCCL-LICENSE.txt` in the image (see [README.md](README.md)).

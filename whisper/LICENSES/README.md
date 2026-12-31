@@ -7,6 +7,9 @@
 | `ffmpeg`, built from the unchanged FFmpeg release | LGPL 2.1 or later | [FFmpeg-LGPL-2.1.txt](FFmpeg-LGPL-2.1.txt), [FFmpeg-LICENSE.md](FFmpeg-LICENSE.md) |
 | whisper.cpp with ggml (`whisper-server`), **changed here** by two patches, [require-gpu.patch](../require-gpu.patch) and [uploads.patch](../uploads.patch) | MIT | [whisper.cpp-MIT.txt](whisper.cpp-MIT.txt) |
 | code of others inside `whisper-server` (cpp-httplib, nlohmann/json, miniaudio, stb_vorbis) | MIT and others | [whisper-server-third-party.txt](whisper-server-third-party.txt) |
+| Thrust, headers of NVIDIA's CCCL compiled into `whisper-server` | Apache 2.0 (parts: Boost 1.0, BSD) | `CCCL-LICENSE.txt` in the image |
+| CUB, the same | BSD 3-Clause | `CCCL-LICENSE.txt` in the image |
+| libcu++, the same | Apache 2.0 with the LLVM exception | `CCCL-LICENSE.txt` in the image |
 | the speech model, Whisper large-v3-turbo (OpenAI), converted by ggml | MIT | [Whisper-model-OpenAI-MIT.txt](Whisper-model-OpenAI-MIT.txt) |
 | the voice activity model, Silero VAD | MIT | [Silero-VAD-MIT.txt](Silero-VAD-MIT.txt) |
 | Debian 13 and its packages, among them glibc (LGPL) | each package's own | `/usr/share/doc/*/copyright` in the image |
