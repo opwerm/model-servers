@@ -95,7 +95,21 @@ To see what a running server holds, read `memory.current`, `memory.events` and
 memory of a process is, on the node, in
 `/sys/kernel/debug/nvmap/iovmm/clients` (root).
 
-**Raise `tmpSizeLimit` for recordings over an hour.** `--convert` writes a copy
-to `/tmp` as 16 kHz, 16 bit, mono: about 110 MiB for an hour, beside the upload
-itself. That is computed, not measured. Over the limit (128 MiB by default)
-Kubernetes evicts the pod.
+## The limit on decoded length
+
+`--convert` writes a copy of the upload to `/tmp` as 16 kHz, 16 bit, mono:
+about 110 MiB for an hour (computed, not measured). That copy may be
+1073741824 bytes (1 GiB, about 9 hours; half that with `diarize`, which keeps
+two channels). A longer recording is answered 413; nothing of it is
+transcribed. A file of exactly the limit is read.
+
+To change it, give `--max-decoded-bytes` in the chart's `args`, which replaces
+all of the image's flags, so copy the others from the `Dockerfile`. Change
+`tmpSizeLimit` with it: `/tmp` holds the upload and the copy (2560 MiB by
+default), and over that Kubernetes evicts the pod.
+
+**The default is more than the chart's memory holds.** By the numbers above, a
+recording of over about 6 hours needs more than 2560 MiB, and the pod is killed
+before the limit on decoded length is reached. That is computed, not measured.
+For such recordings raise the memory limit; to be answered 413 instead, lower
+`--max-decoded-bytes` (600000000 is about 5 hours).

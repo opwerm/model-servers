@@ -10,7 +10,9 @@ with, to what it does with an upload under --convert:
   file or one without sound 400, both with a JSON error that holds nothing of
   the file; 500 is for the server's own faults. Such answers are no longer
   turned into "File Not Found";
-- ffmpeg ends after 30 minutes of processor time.
+- decoded sound over --max-decoded-bytes (1 GiB) answers 413, never a part;
+- ffmpeg ends after 30 minutes of processor time;
+- a form field that should be a number and is not answers 400.
 
 --- a/examples/server/server.cpp
 +++ b/examples/server/server.cpp
@@ -28,7 +30,40 @@ with, to what it does with an upload under --convert:
  #endif
 
  using namespace httplib;
-@@ -315,30 +320,195 @@ std::string generate_temp_filename(const std::string &path, const std::string &p
+@@ -66,6 +71,9 @@ struct server_params
+     int32_t read_timeout  = 600;
+     int32_t write_timeout = 600;
+
++    // --convert: the largest decoded file, about 9 hours of mono sound
++    int64_t max_decoded_bytes = 1024 * 1024 * 1024;
++
+     bool ffmpeg_converter = false;
+ };
+
+@@ -175,6 +183,7 @@ void whisper_print_usage(int /*argc*/, char ** argv, const whisper_params & para
+     fprintf(stderr, "  --inference-path PATH,                 [%-7s] Inference path for all requests\n",                         sparams.inference_path.c_str());
+     fprintf(stderr, "  --convert,                             [%-7s] Convert audio to WAV, requires ffmpeg on the server\n",     sparams.ffmpeg_converter ? "true" : "false");
+     fprintf(stderr, "  --tmp-dir,                             [%-7s] Temporary directory for ffmpeg transcoded files\n",         sparams.tmp_dir.c_str());
++    fprintf(stderr, "  --max-decoded-bytes N,                 [%-7lld] With --convert: refuse sound over N bytes of decoded WAV\n", (long long) sparams.max_decoded_bytes);
+     fprintf(stderr, "  -sns,      --suppress-nst              [%-7s] suppress non-speech tokens\n",                              params.suppress_nst ? "true" : "false");
+     fprintf(stderr, "  -nth N,    --no-speech-thold N         [%-7.2f] no speech threshold\n",                                   params.no_speech_thold);
+     fprintf(stderr, "  -ng,       --no-gpu                    [%-7s] do not use gpu\n",                                          params.use_gpu ? "false" : "true");
+@@ -255,6 +264,14 @@ bool whisper_params_parse(int argc, char ** argv, whisper_params & params, serve
+         else if (                   arg == "--inference-path")  { sparams.inference_path = argv[++i]; }
+         else if (                   arg == "--convert")         { sparams.ffmpeg_converter     = true; }
+         else if (                   arg == "--tmp-dir")         { sparams.tmp_dir     = argv[++i]; }
++        else if (                   arg == "--max-decoded-bytes")
++        {
++            sparams.max_decoded_bytes = std::stoll(argv[++i]);
++            if (sparams.max_decoded_bytes <= 0) {
++                fprintf(stderr, "error: --max-decoded-bytes must be more than 0\n");
++                exit(1);
++            }
++        }
+
+         // Voice Activity Detection (VAD)
+         else if (                   arg == "--vad")                         { params.vad                         = true; }
+@@ -315,30 +332,208 @@ std::string generate_temp_filename(const std::string &path, const std::string &p
      return ss.str();
  }
 
@@ -168,9 +203,9 @@ with, to what it does with an upload under --convert:
 +}
 +
 +// 200, or the status to answer with: 400 for a file that cannot be decoded or
-+// has no sound, 415 for sound that the decoder cannot read, 500 for a fault of
-+// the server.
-+int convert_to_wav(const std::string & temp_filename, const char * reader, bool stereo) {
++// has no sound, 413 for one whose decoded sound is over max_bytes, 415 for
++// sound that the decoder cannot read, 500 for a fault of the server.
++int convert_to_wav(const std::string & temp_filename, const char * reader, bool stereo, int64_t max_bytes) {
      std::ostringstream cmd_stream;
      std::string converted_filename_temp = temp_filename + "_temp.wav";
 -    cmd_stream << "ffmpeg -i \"" << temp_filename << "\" -y -ar 16000 -ac " << (stereo ? 2 : 1) << " -c:a pcm_s16le \"" << converted_filename_temp << "\" 2>&1";
@@ -188,12 +223,22 @@ with, to what it does with an upload under --convert:
 +        // back by a little is not an error to -xerror
 +        cmd_stream << " -af aresample=16000,asetpts=N/SR/TB";
 +    }
-+    cmd_stream << " -y -ar 16000 -ac " << (stereo ? 2 : 1) << " -c:a pcm_s16le \"" << converted_filename_temp << "\" 2>&1";
++    // -fs: ffmpeg stops writing there, and still ends with success
++    cmd_stream << " -y -ar 16000 -ac " << (stereo ? 2 : 1) << " -c:a pcm_s16le -fs " << max_bytes + 1
++               << " \"" << converted_filename_temp << "\" 2>&1";
      std::string cmd = cmd_stream.str();
 
 -    int status = std::system(cmd.c_str());
 +    bool no_decoder = false;
 +    const int status = run_ffmpeg(cmd, no_decoder);
++
++    // a file that -fs has cut is larger than the limit, so is never passed on
++    std::error_code no_file;
++    const auto size = std::filesystem::file_size(converted_filename_temp, no_file);
++    if (!no_file && size > static_cast<std::uintmax_t>(max_bytes)) {
++        return 413;
++    }
++
      if (status != 0) {
 -        error_resp = "{\"error\":\"FFmpeg conversion failed.\"}";
 -        return false;
@@ -212,7 +257,10 @@ with, to what it does with an upload under --convert:
 +        if (code == 244 && mp4) {
 +            return 400;
 +        }
-+        return code == 244 || code == 228 || code == 251 || code == 126 || code == 127 ? 500 : 400;
++        // ENOENT, EACCES, ENFILE, EMFILE; ENOMEM, ENOSPC, EIO; no ffmpeg
++        const bool server_fault = code == 254 || code == 243 || code == 233 || code == 232 ||
++                                  code == 244 || code == 228 || code == 251 || code == 126 || code == 127;
++        return server_fault ? 500 : 400;
 +#endif
      }
 
@@ -234,7 +282,7 @@ with, to what it does with an upload under --convert:
  }
 
  std::string estimate_diarization_speaker(const std::vector<std::vector<float>> & pcmf32s, int64_t t0, int64_t t1, bool id_only = false) {
-@@ -670,6 +840,7 @@ int main(int argc, char ** argv) {
+@@ -670,6 +865,7 @@ int main(int argc, char ** argv) {
 
      if (sparams.ffmpeg_converter) {
          check_ffmpeg_availibility();
@@ -242,7 +290,23 @@ with, to what it does with an upload under --convert:
      }
      // whisper init
      struct whisper_context_params cparams = whisper_context_default_params();
-@@ -854,32 +1025,47 @@ int main(int argc, char ** argv) {
+@@ -844,7 +1040,14 @@ int main(int argc, char ** argv) {
+         auto audio_file = req.get_file_value("file");
+
+         whisper_params params = default_params;
+-        get_req_parameters(req, params);
++        try {
++            get_req_parameters(req, params);
++        } catch (const std::logic_error &) {
++            // std::stoi and std::stof: not a number, or out of range
++            res.status = 400;
++            res.set_content("{\"error\":\"a form field that should be a number is not\"}", "application/json");
++            return;
++        }
+
+         std::string filename{audio_file.filename};
+         printf("Received request: %s\n", filename.c_str());
+@@ -854,32 +1057,48 @@ int main(int argc, char ** argv) {
          std::vector<std::vector<float>> pcmf32s; // stereo-channel F32 PCM
 
          if (sparams.ffmpeg_converter) {
@@ -250,6 +314,7 @@ with, to what it does with an upload under --convert:
 +            const auto refuse = [&res](int status) {
 +                res.status = status;
 +                res.set_content(status == 415 ? "{\"error\":\"unsupported audio format\"}"
++                              : status == 413 ? "{\"error\":\"the decoded audio is over the size limit of this server\"}"
 +                              : status == 400 ? "{\"error\":\"the audio cannot be decoded\"}"
 +                                              : "{\"error\":\"the audio could not be converted\"}",
 +                                "application/json");
@@ -278,7 +343,7 @@ with, to what it does with an upload under --convert:
 -            if (!is_converted) {
 -                res.status = 500;
 -                res.set_content(error_resp, "application/json");
-+            const int status = convert_to_wav(temp_filename, reader, params.diarize);
++            const int status = convert_to_wav(temp_filename, reader, params.diarize, sparams.max_decoded_bytes);
 +            if (status != 200) {
 +                refuse(status);
                  return;
@@ -301,7 +366,7 @@ with, to what it does with an upload under --convert:
              std::remove(temp_filename.c_str());
          } else {
              if (!::read_audio_data(audio_file.content.data(), audio_file.content.size(), pcmf32, pcmf32s, params.diarize)) {
-@@ -1252,6 +1438,10 @@ int main(int argc, char ** argv) {
+@@ -1252,6 +1471,10 @@ int main(int argc, char ** argv) {
      });
 
      svr->set_error_handler([](const Request &req, Response &res) {

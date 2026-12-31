@@ -20,9 +20,9 @@ env: {}
 
 # The server runs as 65532:65532. These groups are added to it, and nothing
 # else of the pod's securityContext can be changed. On JetPack /dev/nvmap
-# belongs to root:video with mode 0440, so without that group there is no GPU
-# and the server does not start: set [<gid>], from `stat -c %g /dev/nvmap` on
-# the node (26 on JetPack 7.2; it can differ).
+# belongs to root:video with mode 0440, so that group may be needed for the GPU,
+# without which the server does not start: set [<gid>], from
+# `stat -c %g /dev/nvmap` on the node (26 on JetPack 7.2; it can differ).
 podSecurityContext:
   supplementalGroups: []
 
@@ -36,9 +36,12 @@ resources:
   limits:
     memory: 2560Mi
 
-# /tmp holds the uploads while they are transcribed, and is the only place the
-# server can write.
-tmpSizeLimit: 128Mi
+# /tmp holds one upload and its decoded copy, and is the only place the server
+# can write. The image limits the decoded copy to 1 GiB (--max-decoded-bytes,
+# set through args); this is room for that, a WAV upload as large, and the last
+# block that the decoder writes past the limit. With less than the limit and its
+# upload need, Kubernetes evicts the pod instead of the server answering 413.
+tmpSizeLimit: 2560Mi
 
 service:
   type: ClusterIP
