@@ -14,6 +14,8 @@ Helm chart.
 The models selected for these servers are listed, pinned, in
 [`models/models.json`](models/models.json); `just model <name>` fetches one,
 converts it if needed and checks it: [`docs/models.md`](docs/models.md).
+A tag `models/<name>/v<version>-<precision>-r<n>` releases one as a public OCI
+artifact: [packages](docs/models.md#packages).
 
 **Licences.** The files of this repository are MIT, except those a server's
 `LICENSES/` names otherwise. The images are not: they hold

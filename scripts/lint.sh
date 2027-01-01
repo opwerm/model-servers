@@ -31,6 +31,7 @@ echo "== gigaam copies"; sh scripts/test-gigaam-copies.sh
 echo "== release gate"; bash scripts/test-release-gate.sh
 echo "== model list"; run "$python" python3 -I scripts/models.py check
 echo "== model tool"; run "$python" python3 -I scripts/test_models.py
+echo "== model packages"; run "$python" python3 -I scripts/test_package_models.py
 
 echo "== chart"
 rendered=$(mktemp -d)

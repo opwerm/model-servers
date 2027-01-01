@@ -65,6 +65,67 @@ that it gives the same bytes, and only then write the numbers into the list.
 After a change to a recipe, do the same: its old numbers no longer count.
 Renovate is off for `models/`, so that a recipe does not change by itself.
 
+## Packages
+
+A model of the list can be released as a public OCI artifact,
+`ghcr.io/opwerm/models/<name>`. The releases of this repository say which
+packages exist.
+
+The tag is `v<version>-<precision>-r<n>`: the maker's version of the model, the
+form of the weights, and the number of the release. A converted model also has
+`v<version>-source-r<n>` with the maker's original files. A published tag is
+never changed or used again; a repair is `-r<n+1>`.
+Pin the digest that the release names, not only the tag.
+
+Each file is one layer, as it is (no tar, no compression), so the digest of the
+layer is the SHA-256 of the file, the same as in `models.json`. The licence
+texts, `SHA256SUMS` and `NOTICE.md` are layers too. `NOTICE.md` says where the
+files come from and whether they were changed; a converted package names the
+digest of its originals. The maker's licence applies. There is no guarantee of
+any kind.
+
+Fetch one file without tools:
+
+```sh
+name=bge-reranker-v2-m3
+sum=...    # SHA-256 of the file, from models.json or the release
+token=$(curl -s "https://ghcr.io/token?scope=repository:opwerm/models/$name:pull" | jq -r .token)
+curl -L -H "Authorization: Bearer $token" -o model.gguf \
+  "https://ghcr.io/v2/opwerm/models/$name/blobs/sha256:$sum"
+echo "$sum  model.gguf" | sha256sum -c
+```
+
+All files, with [oras](https://oras.land) or skopeo, and the check of where the
+package was built:
+
+```sh
+image=ghcr.io/opwerm/models/<name>:<tag>
+oras pull "$image" -o <dir>                # the files under their names
+skopeo copy "docker://$image" oci:<dir>    # an OCI layout, files named by digest
+gh attestation verify "oci://$image" --repo opwerm/model-servers
+```
+
+## Release a package
+
+1. The entry in `models.json` has `package` (a model without it cannot be
+   released): `version` (the maker's; if there is
+   none, the first 8 digits of the revision), `precision` and `maker`; for a
+   converted model also `tool`, `change` and `source_release` (the `n` of the
+   package of its originals). Optional: `notes`, lines for `NOTICE.md`, and
+   `licence.notice`, the path of the maker's NOTICE file in this repository.
+2. Try it: run the workflow `release-model` by hand with the model's name. It
+   does all but publish.
+3. A converted model: release the originals first,
+   `git tag models/<name>/v<version>-source-r1` on `master`, and push the tag.
+4. `git tag models/<name>/v<version>-<precision>-r<n>` on `master`, and push it.
+
+A new package on GitHub is private. The last steps of the first release of a
+name fail for that reason: make the package public in its settings (the
+organisation must allow public packages), then run the failed jobs again (all
+jobs after a day: the built package is kept that long). A public package cannot
+be made private again. A converted model can be released when the package of
+its originals is public.
+
 ## Licences
 
 | model | licence | text here |
