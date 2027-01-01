@@ -10,17 +10,22 @@ image=$2:$3
 want=$4
 
 # What the registry holds under the tag now, or nothing.
-# Any other error than "there is no such thing" stops the script.
+# "There is no such thing" is believed only when it is said three times, with
+# pauses (PUSH_PAUSE seconds). Any other error stops the script.
 remote_digest() {
 	tmp=$(mktemp -d)
-	if skopeo inspect --raw "docker://$image" >"$tmp/raw" 2>"$tmp/err"; then
-		sum=$(sha256sum "$tmp/raw")
-		echo "sha256:${sum%% *}"
-	elif ! grep -qiE "manifest unknown|name unknown" "$tmp/err"; then
-		cat "$tmp/err" >&2
-		rm -rf "$tmp"
-		return 1
-	fi
+	for try in 1 2 3; do
+		if skopeo inspect --raw "docker://$image" >"$tmp/raw" 2>"$tmp/err"; then
+			sum=$(sha256sum "$tmp/raw")
+			echo "sha256:${sum%% *}"
+			break
+		elif ! grep -qiE "manifest unknown|name unknown" "$tmp/err"; then
+			cat "$tmp/err" >&2
+			rm -rf "$tmp"
+			return 1
+		fi
+		[ "$try" = 3 ] || sleep "${PUSH_PAUSE:-10}"
+	done
 	rm -rf "$tmp"
 }
 
