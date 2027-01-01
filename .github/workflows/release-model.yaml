@@ -1,0 +1,224 @@
+# A tag models/<name>/v<version>-<precision>-r<n> releases one model of
+# models/models.json as an OCI artifact; v<version>-source-r<n> releases the
+# maker's files of a converted model. A published name is never used again.
+# By hand, it is a dry run: everything but the publishing. See docs/models.md.
+name: release-model
+
+on:
+  push:
+    tags: ["models/*/v*"]
+  workflow_dispatch:
+    inputs:
+      model:
+        description: a name of models/models.json (dry run, nothing is published)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.model }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.name.outputs.tag }}
+      name: ${{ steps.name.outputs.name }}
+      kind: ${{ steps.name.outputs.kind }}
+      release: ${{ steps.name.outputs.release }}
+      converted: ${{ steps.name.outputs.converted }}
+      source_tag: ${{ steps.name.outputs.source_tag }}
+      need: ${{ steps.name.outputs.need }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag fits the list and is on master
+        id: name
+        env:
+          MODEL: ${{ inputs.model }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            out=$(python3 -I scripts/package_models.py tag --model="$MODEL")
+          else
+            out=$(python3 -I scripts/package_models.py tag "$GITHUB_REF_NAME")
+            git merge-base --is-ancestor HEAD origin/master || {
+              echo "::error::the tagged commit is not on master"
+              exit 1
+            }
+          fi
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
+
+  lint:
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh scripts/lint.sh
+
+  # No right to write anything: this job runs the build of other people's code.
+  # amd64, as the recipes ask.
+  build:
+    needs: [tag, lint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+      NAME: ${{ needs.tag.outputs.name }}
+      KIND: ${{ needs.tag.outputs.kind }}
+      RELEASE: ${{ needs.tag.outputs.release }}
+      CONVERTED: ${{ needs.tag.outputs.converted }}
+      SOURCE_TAG: ${{ needs.tag.outputs.source_tag }}
+      NEED: ${{ needs.tag.outputs.need }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Before the download: a converted model needs its originals public.
+      - name: The package of the maker's files
+        id: source
+        if: needs.tag.outputs.converted == 'true'
+        run: |
+          if digest=$(python3 -I scripts/package_models.py source-digest "$SOURCE_TAG"); then
+            echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "::error::release $SOURCE_TAG first, and make its package public"
+            exit 1
+          else
+            echo "::warning::$SOURCE_TAG is not published; the dry run takes the digest that it would have"
+          fi
+      - name: Enough disk
+        run: |
+          room() { df --output=avail -B1 "$RUNNER_TEMP" | tail -1; }
+          echo "free $(room) bytes, needed $NEED"
+          if [ "$(room)" -lt "$NEED" ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+            echo "free $(room) bytes after removing tools that are not used"
+          fi
+          [ "$(room)" -ge "$NEED" ] || {
+            echo "::error::not enough disk"
+            exit 1
+          }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: needs.tag.outputs.converted == 'true'
+      - name: Fetch, convert without network and compare with the list
+        run: |
+          only=()
+          if [ "$KIND" = source ]; then only=(--source-only); fi
+          python3 -I scripts/models.py --dir "$RUNNER_TEMP/models" get "$NAME" "${only[@]}"
+      - name: The package
+        id: pack
+        env:
+          SOURCE_DIGEST: ${{ steps.source.outputs.digest }}
+        run: |
+          pack() {
+            python3 -I scripts/package_models.py build --dir "$RUNNER_TEMP/models" "$@"
+          }
+          mkdir "$RUNNER_TEMP/dist"
+          if [ "$CONVERTED" = true ] && [ -z "$SOURCE_DIGEST" ]; then
+            SOURCE_DIGEST=$(pack --out "$RUNNER_TEMP/source-layout" "$SOURCE_TAG")
+          fi
+          digest=$(pack --out "$RUNNER_TEMP/dist/layout" --notes "$RUNNER_TEMP/dist/notes.md" \
+            --commit "$GITHUB_SHA" --source-digest "$SOURCE_DIGEST" "$TAG")
+          read -r sum _ < <(skopeo inspect --raw "oci:$RUNNER_TEMP/dist/layout:$RELEASE" | sha256sum)
+          [ "sha256:$sum" = "$digest" ]
+          echo "digest=$digest" | tee -a "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/dist/notes.md" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: package
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Disk after
+        if: always()
+        run: df -h "$RUNNER_TEMP"
+
+  publish:
+    needs: [tag, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.tag.outputs.tag }}
+      NAME: ${{ needs.tag.outputs.name }}
+      RELEASE: ${{ needs.tag.outputs.release }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only a run that broke before the release may be finished.
+      - name: This name is not published yet
+        id: state
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>err); then
+            :
+          elif grep -q "release not found" err; then
+            draft=none
+          else
+            cat err >&2
+            exit 1
+          fi
+          if [ "$draft" = false ]; then
+            echo "::error::$GITHUB_REF_NAME is released. A published name is not used again: make -r<n+1>."
+            exit 1
+          fi
+          echo "draft=$draft" >>"$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/dist
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Push the package
+        run: |
+          sh scripts/push.sh "oci:$RUNNER_TEMP/dist/layout:$RELEASE" "ghcr.io/opwerm/models/$NAME" "$RELEASE" "$DIGEST"
+      - name: Attest the package
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/opwerm/models/${{ needs.tag.outputs.name }}
+          subject-digest: ${{ needs.build.outputs.digest }}
+          push-to-registry: true
+      - name: Draft release
+        env:
+          DRAFT: ${{ steps.state.outputs.draft }}
+        run: |
+          if [ "$DRAFT" = none ]; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --latest=false \
+              --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/dist/notes.md"
+          fi
+      - name: Fetch the whole package without a login and compare
+        run: |
+          python3 -I scripts/package_models.py verify "$TAG" "$DIGEST" || {
+            echo "::error::if the package is still private, make it public, then run the failed jobs again"
+            exit 1
+          }
+      - name: Publish the release
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest=false

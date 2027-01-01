@@ -165,7 +165,7 @@ def convert(model, folder, repo):
     work.rmdir()
 
 
-def prepare(model, args):
+def prepare(model, args, source_only=False):
     folder = args.dir / model["name"]
     folder.mkdir(parents=True, exist_ok=True)
     say(model["name"])
@@ -173,7 +173,8 @@ def prepare(model, args):
         fcntl.flock(lock, fcntl.LOCK_EX)
         conversion = model.get("convert")
         results = [conversion["output"]] if conversion else model["files"]
-        if not (conversion and present(folder / conversion["output"]["path"], conversion["output"])):
+        done = conversion and not source_only and present(folder / conversion["output"]["path"], conversion["output"])
+        if not done:
             into = folder / "source" if conversion else folder
             source = model["source"]
             for f in model["files"]:
@@ -182,12 +183,13 @@ def prepare(model, args):
             partial = folder / "partial"
             if partial.is_dir() and not any(partial.iterdir()):
                 partial.rmdir()
-            if conversion:
+            if conversion and not source_only:
                 convert(model, folder, args.repo)
         for text in model["licence"]["texts"]:
             shutil.copyfile(args.repo / text, folder / Path(text).name)
-        sums = "".join(f"{f['sha256']}  {f['path']}\n" for f in results)
-        (folder / "SHA256SUMS").write_text(sums)
+        if not (conversion and source_only):
+            sums = "".join(f"{f['sha256']}  {f['path']}\n" for f in results)
+            (folder / "SHA256SUMS").write_text(sums)
     say(f"  ready in {folder}")
 
 
@@ -222,6 +224,33 @@ def shape(model):
         need(not path.is_absolute() and ".." not in path.parts, f"{path}: not a path inside the folder")
         need(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]), f"{path}: not a SHA-256")
         need(isinstance(f["size"], int) and f["size"] > 0, f"{path}: no size")
+    if "package" in model:
+        problems += [f"{name}: package: {p}" for p in package_shape(model)]
+    return problems
+
+
+def package_shape(model):
+    """What a release needs: the words of its git tag and registry tag, and of its NOTICE."""
+    package = model["package"]
+    problems = []
+    # Both go into a git tag and an OCI tag, and the name into a repository.
+    if not re.fullmatch(r"[a-z0-9]+((\.|-+)[a-z0-9]+)*", model["name"]):
+        problems.append("the name is not a repository name")
+    if not re.fullmatch(r"[0-9a-z]+(\.[0-9a-z]+)*", str(package.get("version", ""))):
+        problems.append("version: small letters and digits, with dots between")
+    precision = str(package.get("precision", ""))
+    if precision == "source" or not re.fullmatch(r"[a-z0-9]+(_[a-z0-9]+)*", precision):
+        problems.append("precision: small letters and digits, with _ between, not source")
+    if not package.get("maker"):
+        problems.append("no maker")
+    if "convert" in model:
+        problems += [f"no {key}" for key in ("tool", "change") if not package.get(key)]
+        number = package.get("source_release")
+        if not (isinstance(number, int) and number > 0):
+            problems.append("source_release: the release of the maker's files")
+    notice = model["licence"].get("notice")
+    if notice and Path(notice).name in ("NOTICE.md", "SHA256SUMS"):
+        problems.append("licence notice: this name is taken")
     return problems
 
 
@@ -232,9 +261,16 @@ def check(models, repo):
         return problems
     for m in models.values():
         needed = [*m["licence"]["texts"]]
+        if "notice" in m["licence"]:
+            needed.append(m["licence"]["notice"])
         if "convert" in m:
             needed.append(f"{m['convert']['recipe']}/Dockerfile")
         problems += [f"{m['name']}: no file {p}" for p in needed if not (repo / p).is_file()]
+        recipe = repo / m.get("convert", {}).get("recipe", "") / "Dockerfile"
+        if "convert" in m and "package" in m and recipe.is_file():
+            for commit in re.findall(r"\b[0-9a-f]{40}\b", m["package"]["tool"]):
+                if commit not in recipe.read_text():
+                    problems.append(f"{m['name']}: the recipe does not have the commit {commit} of package.tool")
 
     dockerfiles = {p.relative_to(repo).as_posix(): p.read_text() for p in sorted(repo.glob("*/Dockerfile*"))}
     pinned = set()
@@ -280,6 +316,7 @@ def main():
     get = commands.add_parser("get", help="fetch, convert and check")
     get.add_argument("names", nargs="*")
     get.add_argument("--all", action="store_true")
+    get.add_argument("--source-only", action="store_true", help="the maker's files alone, no conversion")
     commands.add_parser("check", help="compare the list with the Dockerfiles")
     args = parser.parse_args()
 
@@ -303,7 +340,7 @@ def main():
         failed = []
         for n in names:
             try:
-                prepare(models[n], args)
+                prepare(models[n], args, args.source_only)
             except (Failure, OSError) as e:
                 say(f"  {e}")
                 failed.append(n)
