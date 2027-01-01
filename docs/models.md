@@ -30,7 +30,9 @@ are `SHA256SUMS` and the licence texts.
   file that fails the check is not kept under its name.
 - A download that stops goes on from where it was at the next run.
 - A second run hashes the files again, and downloads and converts nothing.
-- No code from a model repository is run.
+- No code from a model repository is run. llama.cpp's converter would trust
+  such code for a tokenizer, so a converted model may list no `.py` and no
+  pickle file, and it is converted without network.
 
 A converted model keeps its source files in `<name>/source/`. You can delete
 them; they are fetched again only if the result is missing.
@@ -105,6 +107,9 @@ skopeo copy "docker://$image" oci:<dir>    # an OCI layout, files named by diges
 gh attestation verify "oci://$image" --repo opwerm/model-servers
 ```
 
+A package is not for a Kubernetes image volume: fetch its files with oras or
+curl.
+
 ## Release a package
 
 1. The entry in `models.json` has `package` (a model without it cannot be
@@ -119,12 +124,12 @@ gh attestation verify "oci://$image" --repo opwerm/model-servers
    `git tag models/<name>/v<version>-source-r1` on `master`, and push the tag.
 4. `git tag models/<name>/v<version>-<precision>-r<n>` on `master`, and push it.
 
-A new package on GitHub is private. The last steps of the first release of a
-name fail for that reason: make the package public in its settings (the
-organisation must allow public packages), then run the failed jobs again (all
-jobs after a day: the built package is kept that long). A public package cannot
-be made private again. A converted model can be released when the package of
-its originals is public.
+A new package is normally public at once; if it is not, make it public in its
+settings and run the failed jobs again (all jobs after a day: the built package
+is kept that long). The package is there from the push, before the run has
+checked it: a package without a published release is not proved, do not use it;
+repair with `-r<n+1>`. A converted model can be released when the release of its
+originals is published.
 
 ## Licences
 
