@@ -31,8 +31,8 @@ are `SHA256SUMS` and the licence texts.
 - A download that stops goes on from where it was at the next run.
 - A second run hashes the files again, and downloads and converts nothing.
 - No code from a model repository is run. llama.cpp's converter would trust
-  such code for a tokenizer, so a converted model may list no `.py` and no
-  pickle file, and it is converted without network.
+  such code for a tokenizer, so a converted model may list no `.py` and none of
+  the usual pickle files, and it is converted without network.
 
 A converted model keeps its source files in `<name>/source/`. You can delete
 them; they are fetched again only if the result is missing.
