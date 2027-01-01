@@ -29,6 +29,7 @@ echo "== shellcheck"; run "$shellcheck" scripts/*.sh whisper/smoke.sh whisper/no
 echo "== gate copies"; sh scripts/test-gate-copies.sh
 echo "== gigaam copies"; sh scripts/test-gigaam-copies.sh
 echo "== release gate"; bash scripts/test-release-gate.sh
+echo "== push"; sh scripts/test-push.sh
 echo "== model list"; run "$python" python3 -I scripts/models.py check
 echo "== model tool"; run "$python" python3 -I scripts/test_models.py
 echo "== model packages"; run "$python" python3 -I scripts/test_package_models.py
