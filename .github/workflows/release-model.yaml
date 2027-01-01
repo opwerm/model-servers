@@ -89,18 +89,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Before the download: a converted model needs its originals public.
-      - name: The package of the maker's files
+      # Before the download: a converted model needs its originals released, the
+      # release published and not a draft, and the package readable by anyone.
+      # The token of this job can only read, and does not see drafts.
+      - name: The release of the maker's files
         id: source
         if: needs.tag.outputs.converted == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if digest=$(python3 -I scripts/package_models.py source-digest "$SOURCE_TAG"); then
+          draft=$(gh release view "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft) || draft=none
+          if [ "$draft" = false ] && digest=$(python3 -I scripts/package_models.py source-digest "$SOURCE_TAG"); then
             echo "digest=$digest" >>"$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = push ]; then
-            echo "::error::release $SOURCE_TAG first, and make its package public"
+            echo "::error::$SOURCE_TAG has no published release with a readable package: release it first"
             exit 1
           else
-            echo "::warning::$SOURCE_TAG is not published; the dry run takes the digest that it would have"
+            echo "::warning::$SOURCE_TAG is not released; the dry run takes the digest that it would have"
           fi
       - name: Enough disk
         run: |
@@ -217,7 +222,7 @@ jobs:
       - name: Fetch the whole package without a login and compare
         run: |
           python3 -I scripts/package_models.py verify "$TAG" "$DIGEST" || {
-            echo "::error::if the package is still private, make it public, then run the failed jobs again"
+            echo "::error::a package is normally public at once; if this one is private, make it public and run the failed jobs again. Without a published release it is not proved: do not use it, repair with -r<n+1>."
             exit 1
           }
       - name: Publish the release

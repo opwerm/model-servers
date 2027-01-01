@@ -28,6 +28,19 @@ class Registry(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         server = self.server
         server.requests.append((self.path, self.headers.get("Authorization")))
+        # Faults to give first, for a part of the path: a status, or "cut".
+        fault = next((v for k, v in server.faults.items() if k in self.path and v), None)
+        if fault:
+            what = fault.pop(0)
+            if what != "cut":
+                return self.reply(what, b"")
+            body = server.blobs[self.path.rpartition("/")[2]]
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[: len(body) // 2])
+            self.close_connection = True
+            return None
         if self.path.startswith("/token?"):
             return self.reply(200, b'{"token": "anonymous"}')
         kind, _, what = self.path.rpartition("/")
@@ -116,10 +129,21 @@ class Packages(unittest.TestCase):
         self.assertEqual(manifest["layers"][0]["digest"], "sha256:" + entry("", MADE)["sha256"])
         self.assertEqual(manifest["artifactType"], "application/vnd.opwerm.model.v1")
         self.assertEqual(manifest["config"]["mediaType"], "application/vnd.oci.empty.v1+json")
-        self.assertEqual(manifest["annotations"]["org.opwerm.model.origin"], "converted")
-        self.assertEqual(manifest["annotations"]["org.opwerm.model.source-package"], "sha256:" + "a" * 64)
+        self.assertEqual({v["mediaType"] for v in manifest["layers"]}, {"application/octet-stream"})
+        self.assertEqual(manifest["annotations"], {
+            "org.opencontainers.image.source": "https://github.com/opwerm/model-servers",
+            "org.opencontainers.image.url": f"https://huggingface.co/maker/model/tree/{REVISION}",
+            "org.opencontainers.image.licenses": "Apache-2.0",
+            "org.opencontainers.image.version": "v2.0-q8_0-r1",
+            "org.opencontainers.image.title": "test",
+            "org.opencontainers.image.description": "test by Maker: tests",
+            "org.opwerm.model.revision": REVISION,
+            "org.opwerm.model.origin": "converted",
+            "org.opwerm.model.source-package": "sha256:" + "a" * 64,
+        })
         notice = layers["NOTICE.md"].decode()
-        for words in ("Converted by opwerm", f"tool at commit {COMMIT}", "model.gguf is not a file of the maker",
+        for words in ("Converted by opwerm", f"tool at commit {COMMIT}",
+                      "Changed file: model.gguf is not a file of the maker",
                       "quantised", "A model by Maker", "Apache-2.0", REVISION, "a made-up note",
                       "ghcr.io/opwerm/models/test@sha256:" + "a" * 64):
             self.assertIn(words, notice)
@@ -145,7 +169,20 @@ class Packages(unittest.TestCase):
         self.assertNotIn("model.gguf", layers)
         self.assertEqual(manifest["annotations"]["org.opwerm.model.origin"], "copy")
         self.assertNotIn("org.opwerm.model.source-package", manifest["annotations"])
-        self.assertIn("Unchanged copy from https://huggingface.co/maker/model", layers["NOTICE.md"].decode())
+        self.assertIn("Unchanged copy of the files in SHA256SUMS, except the licence texts and this notice, "
+                      "from https://huggingface.co/maker/model", layers["NOTICE.md"].decode())
+
+    def test_source_package_does_not_change_with_our_commit(self):
+        first = self.build("source")[1]
+        result = self.tool("build", "models/test/v2.0-source-r1", "--dir", str(self.models),
+                           "--out", str(self.top / "other"), "--commit", "f" * 40)
+        self.assertEqual(result.stdout.strip(), first, result.stderr)
+
+    def test_disk_need(self):
+        result = self.tool("tag", "models/test/v2.0-q8_0-r1")
+        self.assertIn(f"\nneed={len(ORIGINAL) + len(MADE) + 9 * 10**9}\n", result.stdout)
+        result = self.tool("tag", "models/test/v2.0-source-r1")
+        self.assertIn(f"\nneed={len(ORIGINAL) + 10**9}\n", result.stdout)
 
     def test_converted_needs_its_source(self):
         result = self.build(source="")[0]
@@ -194,7 +231,7 @@ class Packages(unittest.TestCase):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
         blobs = {f"sha256:{p.name}": p.read_bytes() for p in (self.top / out / "blobs" / "sha256").iterdir()}
         index = json.loads((self.top / out / "index.json").read_text())
-        server.blobs, server.requests = blobs, []
+        server.blobs, server.requests, server.faults = blobs, [], {}
         server.tags = {release: blobs[index["manifests"][0]["digest"]]}
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -206,23 +243,55 @@ class Packages(unittest.TestCase):
         server, url = self.registry("layout", "v2.0-source-r1")
         result = self.tool("--registry", url, "source-digest", "models/test/v2.0-source-r1")
         self.assertEqual((result.returncode, result.stdout.strip()), (0, digest), result.stderr)
-        result = self.tool("--registry", url, "source-digest", "models/test/v2.0-source-r2")
+        result = self.tool("--registry", url, "source-digest", "--waits", "0,0",
+                           "models/test/v2.0-source-r2")
         self.assertEqual(result.returncode, 1)
         self.assertIn("HTTP 404", result.stderr)
+        self.assertEqual(sum("v2.0-source-r2" in path for path, _ in server.requests), 3)
+        # Another file of the same size in the list.
+        self.model["files"] = [entry("model.safetensors", ORIGINAL[::-1])]
+        self.write()
+        result = self.tool("--registry", url, "source-digest", "models/test/v2.0-source-r1")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("not the file of the list", result.stderr)
 
-    def test_verify(self):
+    def verifying(self):
         digest = self.build()[1]
         server, url = self.registry("layout", "v2.0-q8_0-r1")
-        command = ("--registry", url, "verify", "models/test/v2.0-q8_0-r1")
-        result = self.tool(*command, digest)
+        blob = "sha256:" + entry("", MADE)["sha256"]
+        command = ("--registry", url, "verify", "--waits", "0,0,0,0,0", "models/test/v2.0-q8_0-r1", digest)
+        return server, blob, command
+
+    def test_verify(self):
+        server, _, command = self.verifying()
+        result = self.tool(*command)
         self.assertEqual(result.returncode, 0, result.stderr)
         storage = [auth for path, auth in server.requests if path.startswith("/storage/")]
         self.assertEqual(storage, [None] * 5)
-        self.assertEqual(self.tool(*command, "sha256:" + "0" * 64).returncode, 1)
-        server.blobs["sha256:" + entry("", MADE)["sha256"]] = b"other"
-        result = self.tool(*command, digest)
+        result = self.tool(*command[:-1], "sha256:" + "0" * 64)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("other bytes", result.stderr)
+        self.assertIn("expected sha256:000", result.stderr)
+
+    def test_verify_repeats(self):
+        server, blob, command = self.verifying()
+        server.faults = {"/token": [403, 503], "/manifests/": [404, 429, 401], f"/storage/{blob}": ["cut", 404, 500]}
+        result = self.tool(*command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(server.faults.values()))
+        self.assertIn(f"cut off after {len(MADE) // 2} of {len(MADE)} bytes", result.stderr)
+        self.assertNotIn("other bytes", result.stderr)
+        server.faults = {f"/storage/{blob}": ["cut"] * 6}
+        result = self.tool(*command)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("cut off", result.stderr)
+
+    def test_other_bytes_are_not_tried_again(self):
+        server, blob, command = self.verifying()
+        server.blobs[blob] = MADE[::-1]
+        result = self.tool(*command)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the right length, but the registry gives other bytes", result.stderr)
+        self.assertEqual(sum(path == f"/storage/{blob}" for path, _ in server.requests), 1)
 
     def test_source_only_fetches_and_converts_nothing(self):
         result = subprocess.run(

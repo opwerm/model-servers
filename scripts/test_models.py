@@ -154,6 +154,7 @@ class Models(unittest.TestCase):
             f"#!{sys.executable}\n"
             "import sys\n"
             f"open({str(self.top / 'calls')!r}, 'a').write(sys.argv[1] + '\\n')\n"
+            f"open({str(self.top / 'args')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
             "if sys.argv[1] == 'run':\n"
             "    out = next(a for a in sys.argv if a.endswith(':/out'))[:-5]\n"
             "    name = sys.argv[sys.argv.index('--outfile') + 1].removeprefix('/out/')\n"
@@ -170,9 +171,13 @@ class Models(unittest.TestCase):
         self.assertEqual(self.tool("get", "test").returncode, 0)
         self.assertEqual((self.top / "calls").read_text(), "buildx\nrun\n")
         self.assertEqual(len(self.server.requests), 1)
+        run = (self.top / "args").read_text().splitlines()[1]
+        self.assertIn("--network none", run)
+        self.assertIn("--platform linux/amd64", run)
+        self.assertIn(f"{self.out / 'test' / 'source'}:/work/in:ro", run)
 
     def test_conversion_with_another_result(self):
-        self.converted(b"expected")
+        self.converted(b"other one")  # of the same length as what is made
         result = self.tool("get", "test")
         self.assertEqual(result.returncode, 1)
         self.assertIn("differs from the list", result.stdout)
@@ -218,6 +223,37 @@ class Models(unittest.TestCase):
         result = self.tool("check")
         self.assertEqual(result.returncode, 1)
         self.assertIn("which no model of the list pins", result.stdout)
+
+    def refused(self, words):
+        self.write()
+        result = self.tool("check")
+        self.assertEqual(result.returncode, 1, words)
+        self.assertIn(words, result.stdout)
+
+    def test_paths_stay_inside(self):
+        self.model["files"][0]["path"] = "../x"
+        self.refused("../x: not a path inside the folder")
+        self.model["files"][0]["path"] = "model.bin"
+        for key in ("texts", "notice"):
+            licence = self.model["licence"]
+            self.model["licence"] = {**licence, key: ["../x"] if key == "texts" else "/x"}
+            self.refused("not a path inside its folder")
+            self.model["licence"] = licence
+        for key in ("recipe", "source_dir"):
+            self.model["convert"] = {"recipe": "models/test", "source_dir": "in", "args": [], key: "../x",
+                                     "output": {"path": "model.gguf", "size": 1, "sha256": SHA}}
+            self.refused("../x: not a path inside its folder")
+
+    def test_no_code_and_no_pickle_for_a_converter(self):
+        self.model["convert"] = {"recipe": "models/test", "source_dir": "in", "args": [],
+                                 "output": {"path": "model.gguf", "size": 1, "sha256": SHA}}
+        for path in ("a.py", "sub/b.PY", "c.pt", "d.pth", "e.pkl", "pytorch_model.bin", "pytorch_model-1.bin"):
+            self.model["files"][0]["path"] = path
+            self.refused(f"{path}: a converted model takes no code and no pickle")
+        for path in ("sentencepiece.bpe.model", "other.bin"):
+            self.model["files"][0]["path"] = path
+            self.write()
+            self.assertNotIn("no code", self.tool("check").stdout)
 
     def test_short_revision(self):
         self.model["source"]["revision"] = REVISION[:8]

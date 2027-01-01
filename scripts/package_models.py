@@ -3,11 +3,13 @@
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -98,7 +100,10 @@ def notice(model, kind, release, commit, source_digest):
             f"The maker's files, unchanged: ghcr.io/{PREFIX}/{name}@{source_digest}",
         ]
     else:
-        lines.append(f"Unchanged copy from {upstream} at revision {source['revision']}.")
+        lines.append(
+            "Unchanged copy of the files in SHA256SUMS, except the licence texts and this notice, "
+            f"from {upstream} at revision {source['revision']}."
+        )
     texts = ", ".join(Path(t).name for t in licence["texts"])
     lines += ["", f"Licence of the model, as its maker states it: {licence['id']} ({texts})."]
     if "stated_at" in licence:
@@ -168,8 +173,10 @@ def build(model, kind, release, args):
     name, source, package = model["name"], model["source"], model["package"]
     what = model["for"] if kind == "model" else f"{model['for']}; the maker's original files"
     annotations = {
-        "org.opencontainers.image.source": f"https://huggingface.co/{source['repo']}",
-        "org.opencontainers.image.revision": source["revision"],
+        # Where the package is built; GitHub links it to that repository.
+        "org.opencontainers.image.source": HOME,
+        "org.opencontainers.image.url": f"https://huggingface.co/{source['repo']}/tree/{source['revision']}",
+        "org.opwerm.model.revision": source["revision"],
         "org.opencontainers.image.licenses": licence["id"],
         "org.opencontainers.image.version": release,
         "org.opencontainers.image.title": name,
@@ -208,39 +215,72 @@ def build(model, kind, release, args):
     return result
 
 
-class Remote:
-    """One repository of the registry, read without a login."""
+class Unreachable(Failure):
+    def __init__(self, text, code):
+        super().__init__(text)
+        self.code = code
 
-    def __init__(self, registry, name):
+
+class Remote:
+    """One repository of the registry, read without a login.
+
+    A package that was just pushed may not be there yet, so each request is
+    repeated after each of the waits (seconds).
+    """
+
+    def __init__(self, registry, name, waits):
         self.base = f"{registry}/v2/{PREFIX}/{name}"
+        self.login = f"{registry}/token?scope=repository:{PREFIX}/{name}:pull"
+        self.waits = waits
         self.token = None
         try:
-            with self.open(f"{registry}/token?scope=repository:{PREFIX}/{name}:pull") as response:
-                self.token = json.load(response)["token"]
-        except urllib.error.HTTPError as e:
+            self.renew()
+        except Unreachable as e:
             if e.code != 404:  # a registry with no sign-in has no such address
-                raise Failure(f"no anonymous token for {PREFIX}/{name}: HTTP {e.code}") from e
+                raise
+            self.login = None
 
-    def open(self, url):
-        request = urllib.request.Request(url, headers={"User-Agent": "model-servers", "Accept": MANIFEST})
-        if getattr(self, "token", None):
-            # Not for the storage that a blob redirects to.
-            request.add_unredirected_header("Authorization", f"Bearer {self.token}")
-        return urllib.request.urlopen(request, timeout=300)
+    def renew(self):
+        self.token = None
+        self.token = self.repeat(self.login, lambda r: json.load(r)["token"])
 
-    def get(self, path):
-        try:
-            return self.open(f"{self.base}/{path}")
-        except urllib.error.HTTPError as e:
-            raise Failure(f"{self.base}/{path}: HTTP {e.code} without a login") from e
+    def get(self, path, read):
+        if self.login:  # a token may end while a large file is fetched
+            self.renew()
+        return self.repeat(f"{self.base}/{path}", read)
+
+    def repeat(self, url, read):
+        """What read() makes of the answer; read() raises OSError for a short one."""
+        for wait in [*self.waits, None]:
+            request = urllib.request.Request(url, headers={"User-Agent": "model-servers", "Accept": MANIFEST})
+            if self.token:
+                # Not for the storage that a blob redirects to.
+                request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+            code = None
+            try:
+                with urllib.request.urlopen(request, timeout=300) as response:
+                    return read(response)
+            except urllib.error.HTTPError as e:
+                code, problem = e.code, f"HTTP {e.code} without a login"
+                if code not in (401, 403, 404, 429) and code < 500:
+                    raise Unreachable(f"{url}: {problem}", code) from e
+            except (OSError, http.client.HTTPException, ValueError, KeyError) as e:
+                problem = str(e) or type(e).__name__
+            if wait is None:
+                raise Unreachable(f"{url}: {problem}", code)
+            print(f"  {url}: {problem}; again in {wait:g} s", file=sys.stderr, flush=True)
+            time.sleep(wait)
 
 
-def published(model, kind, release, registry):
+def published(model, kind, release, registry, waits):
     """The digest and the layers of a published package that holds the listed files."""
-    remote = Remote(registry, model["name"])
-    with remote.get(f"manifests/{release}") as response:
+    remote = Remote(registry, model["name"], waits)
+
+    def read(response):
         raw = response.read()
-    manifest = json.loads(raw)
+        return raw, json.loads(raw)
+
+    raw, manifest = remote.get(f"manifests/{release}", read)
     have = {v["annotations"]["org.opencontainers.image.title"]: v for v in manifest["layers"]}
     for f in model_files(model, kind):
         layer = have.get(f["path"], {})
@@ -249,21 +289,33 @@ def published(model, kind, release, registry):
     return remote, sha(raw), manifest["layers"]
 
 
-def verify(model, kind, release, want, registry):
+def verify(model, kind, release, want, registry, waits):
     """Fetch every file of a published package and compare; nothing is kept."""
-    remote, got, layers = published(model, kind, release, registry)
+    remote, got, layers = published(model, kind, release, registry, waits)
     if got != want:
         raise Failure(f"{release} is {got}, expected {want}")
     for layer in layers:
-        h, size = hashlib.sha256(), 0
-        with remote.get(f"blobs/{layer['digest']}") as response:
+        title = layer["annotations"]["org.opencontainers.image.title"]
+
+        def read(response):
+            h, size = hashlib.sha256(), 0
             while block := response.read(BLOCK):
                 h.update(block)
                 size += len(block)
-        title = layer["annotations"]["org.opencontainers.image.title"]
-        if (f"sha256:{h.hexdigest()}", size) != (layer["digest"], layer["size"]):
-            raise Failure(f"{title}: the registry gives other bytes")
+            # A cut transfer is tried again; whole and different is not.
+            if size < layer["size"]:
+                raise OSError(f"cut off after {size} of {layer['size']} bytes")
+            if size > layer["size"]:
+                raise Failure(f"{title}: {size} bytes, longer than the {layer['size']} of the package")
+            if f"sha256:{h.hexdigest()}" != layer["digest"]:
+                raise Failure(f"{title}: the right length, but the registry gives other bytes")
+
+        remote.get(f"blobs/{layer['digest']}", read)
         print(f"  {title}: {layer['digest']}", flush=True)
+
+
+def seconds(text):
+    return [float(v) for v in text.split(",") if v]
 
 
 def main():
@@ -285,6 +337,9 @@ def main():
     build_args.add_argument("--source-digest", help="of the package with the maker's files")
     build_args.add_argument("--notes", type=Path, help="write release notes here")
     commands.choices["verify"].add_argument("digest")
+    for command, waits in (("source-digest", "2,5,10"), ("verify", "5,10,30,60,75")):
+        commands.choices[command].add_argument("--waits", type=seconds, default=waits,
+                                               help="seconds before each repeat of a request")
     args = parser.parse_args()
 
     try:
@@ -308,9 +363,9 @@ def main():
         elif args.command == "source-digest":
             if kind != "source":
                 raise Failure(f"{args.tag} is not a tag of the maker's files")
-            print(published(model, kind, release, args.registry)[1])
+            print(published(model, kind, release, args.registry, args.waits)[1])
         else:
-            verify(model, kind, release, args.digest, args.registry)
+            verify(model, kind, release, args.digest, args.registry, args.waits)
         return 0
     except (Failure, OSError) as e:
         print(e, file=sys.stderr)

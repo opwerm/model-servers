@@ -201,6 +201,11 @@ def arg_defaults(dockerfile):
     return values
 
 
+def inside(path):
+    path = Path(path)
+    return bool(path.parts) and not path.is_absolute() and ".." not in path.parts
+
+
 def shape(model):
     problems = []
     name = model.get("name", "?")
@@ -216,12 +221,22 @@ def shape(model):
     need(re.fullmatch(r"[a-z0-9][a-z0-9.-]*", name), "name: small letters, digits, dots and dashes")
     need(set(model["boards"]) <= BOARDS, f"boards are {sorted(BOARDS)}")
     need(re.fullmatch(r"[0-9a-f]{40}", model["source"]["revision"]), "the revision is not a full commit")
+    licence = model["licence"]
+    paths = [*licence.get("texts", []), *([licence["notice"]] if "notice" in licence else [])]
     files = list(model["files"])
     if "convert" in model:
         files.append(model["convert"]["output"])
+        paths += [model["convert"]["recipe"], model["convert"]["source_dir"]]
+        # The converter trusts code of a model repository, and a pickle is code.
+        for f in model["files"]:
+            file = Path(f["path"]).name.lower()
+            code = file.endswith((".py", ".pt", ".pth", ".pkl")) or (file.endswith(".bin") and "pytorch_model" in file)
+            need(not code, f"{f['path']}: a converted model takes no code and no pickle")
+    for path in paths:
+        need(inside(path), f"{path}: not a path inside its folder")
     for f in files:
         path = Path(f["path"])
-        need(not path.is_absolute() and ".." not in path.parts, f"{path}: not a path inside the folder")
+        need(inside(path), f"{path}: not a path inside the folder")
         need(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]), f"{path}: not a SHA-256")
         need(isinstance(f["size"], int) and f["size"] > 0, f"{path}: no size")
     if "package" in model:
