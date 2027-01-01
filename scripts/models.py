@@ -230,7 +230,7 @@ def shape(model):
         # The converter trusts code of a model repository, and a pickle is code.
         for f in model["files"]:
             file = Path(f["path"]).name.lower()
-            code = file.endswith((".py", ".pt", ".pth", ".pkl")) or (file.endswith(".bin") and "pytorch_model" in file)
+            code = file.endswith((".py", ".pt", ".pth", ".pkl", ".pickle", ".ckpt")) or (file.endswith(".bin") and "pytorch_model" in file)
             need(not code, f"{f['path']}: a converted model takes no code and no pickle")
     for path in paths:
         need(inside(path), f"{path}: not a path inside its folder")
