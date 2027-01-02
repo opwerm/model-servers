@@ -27,8 +27,8 @@ those who converted them for small hardware.
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo), speech to text | OpenAI | ggml, 5 bits, 0.6 GB | [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) (Georgi Gerganov and contributors) | MIT, Copyright (c) 2022 OpenAI |
 | [GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2), speech to text | Giga (ai-sage) | GGUF, 8 bits, 0.8 GB | [handy-computer](https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf), the makers of transcribe.cpp | MIT, Copyright (c) 2026 Giga |
 | [Silero VAD 6.2](https://github.com/snakers4/silero-vad), finds speech | Silero Team | ggml, 0.9 MB | [ggml-org](https://huggingface.co/ggml-org/whisper-vad) | MIT, Copyright (c) 2020-present Silero Team |
-| [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2), search by meaning | Google | GGUF, 8 bits, 0.9 GB with its picture part | [ggml-org](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) | Apache 2.0; the maker also asks users to follow the [Gemma Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy) |
-| [Qwen3-VL 2B Instruct](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct), describes pictures | Qwen | GGUF, 4 bits, its picture part 8 bits, 1.6 GB | [Qwen](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF) | Apache 2.0 |
+| [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2), search by meaning | Google | GGUF, 8 bits, 0.9 GB with its picture part | [ggml-org](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF) | Apache 2.0; the model card says that deployments must adhere to the [Gemma Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy) |
+| [Qwen3-VL 2B Instruct](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct), describes pictures | Qwen | GGUF, mostly 4 bits, its picture part 8 bits, 1.6 GB | [Qwen](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF) | Apache 2.0 |
 | [PaddleOCR-VL 1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8), reads text on pages | PaddlePaddle | GGUF, 16 bits, 1.8 GB | [PaddlePaddle](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF) | Apache 2.0 |
 | [PP-DocLayoutV4](https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx), finds the blocks of a page | PaddlePaddle | ONNX, 0.1 GB | PaddlePaddle | Apache 2.0 |
 | [BGE reranker v2-m3](https://huggingface.co/BAAI/bge-reranker-v2-m3), sorts search results | BAAI | GGUF, 8 bits, 0.6 GB | **this repository**, with the converter of [llama.cpp](https://github.com/ggml-org/llama.cpp) | Apache 2.0; changed: the weights are in another format, most of them rounded to 8 bits |
@@ -40,17 +40,23 @@ Exact revisions and SHA-256 sums: [`models/models.json`](models/models.json).
 On a Jetson Orin Nano Super with 8 GB, which the graphics chip and the processor
 share.
 
-**GigaAM on the graphics chip: about 5 times faster, with the same model file.**
-handy-computer's transcribe.cpp runs it; the server here puts the encoder on the
-graphics chip.
+**GigaAM on the graphics chip: more than 5 times faster, with the same model file.**
+handy-computer's transcribe.cpp does this work: it puts the encoder on the
+graphics chip and keeps the decoder on the processor. The server here is built
+with that part switched on.
 
-| one minute of speech | seconds of work |
+| one minute of speech, the same 100 recordings | seconds of work |
 |---|---|
-| on the Orin's processor, 6 cores | 23.7 |
-| on its graphics chip | 4.4 |
+| on the Orin's processor, 6 threads | 24.3 |
+| on its graphics chip | 4.3 |
 
-Measured on 30 and 31 December 2026, one board, with different recordings in the
-two rows. Of 347 pieces of speech, 322 gave exactly the same text both ways.
+Measured on 27 and 31 December 2026 on one board, with the same 100 recordings
+of FLEURS (CC BY 4.0), 18 minutes of speech. The processor row is transcribe.cpp
+0.6.0 alone; the graphics chip row is the image `gigaam-server-cuda` v0.1.0-r1
+with its whole HTTP call. The texts are the same for 60 of the 100, because the
+server finds the speech first and reads doubtful parts again, and the bare
+program does not. The same server on an ordinary processor gives the same text
+as the graphics chip for 98 of the 100.
 
 **Smaller files: several models fit beside each other.** The same model, its
 numbers stored with fewer bits:
@@ -60,7 +66,7 @@ numbers stored with fewer bits:
 | Whisper large-v3-turbo | 1.6 GB, 16 bits | 0.6 GB, 5 bits | whisper.cpp |
 | GigaAM Multilingual v2 | 1.6 GB, 16 bits | 0.8 GB, 8 bits | handy-computer |
 | EmbeddingGemma 2 | 1.5 GB, 16 bits | 0.9 GB, 8 bits | ggml-org |
-| Qwen3-VL 2B Instruct | 4.3 GB, 16 bits | 1.6 GB, 4 and 8 bits | Qwen |
+| Qwen3-VL 2B Instruct | 4.3 GB, 16 bits | 1.6 GB, mostly 4 bits, picture part 8 | Qwen |
 | BGE reranker v2-m3 | 2.3 GB, 32 bits | 0.6 GB, 8 bits | this repository |
 
 How much faster the smaller files are than the full-size ones on this board is
